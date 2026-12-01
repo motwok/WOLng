@@ -1,0 +1,22 @@
+WOLng
+Copyright (c) Emmo Emminghaus mo2000 at mo2000 dot de
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option) any
+later version. See the LICENSE file for the full text.
+
+--------------------------------------------------------------------------------
+Third-party components
+--------------------------------------------------------------------------------
+
+WOLng is written in C++20 and uses at run time only the operating system and
+its cryptography library, which are not part of the WOLng packages:
+
+- Windows: CNG (bcrypt.dll), part of Windows;
+- Linux: OpenSSL libcrypto 3, Apache-2.0 license, installed from the
+  distribution as a package dependency;
+- macOS: CommonCrypto, part of macOS.
+
+GoogleTest (BSD-3-Clause, Copyright Google Inc.) is used to build the tests
+only and is not contained in any package.
