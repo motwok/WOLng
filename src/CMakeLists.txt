@@ -81,3 +81,8 @@ endfunction()
 
 wolng_program(wolng wolng_sender)
 wolng_program(wolng-hostd wolng_service)
+
+add_library(wolng_relay STATIC relay/relay.cpp)
+target_link_libraries(wolng_relay PUBLIC wolng_service)
+wolng_target_settings(wolng_relay)
+wolng_program(wolng-relay wolng_relay)

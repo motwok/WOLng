@@ -20,7 +20,7 @@ int run_daemon(ProgramKind kind, const RunOptions& options, bool service_mode, c
         auto network = make_network_monitor();
         auto host = make_host_control(*loop, *runner, log);
         auto translator = make_translator();
-        auto ext = extension ? extension(*loop, *runner, log) : nullptr;
+        auto ext = extension ? extension(*loop, *runner, log, translator.get()) : nullptr;
 
         ReceiverDeps deps;
         deps.kind = kind;

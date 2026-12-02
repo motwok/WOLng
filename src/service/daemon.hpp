@@ -9,8 +9,8 @@
 
 namespace wolng {
 
-using ExtensionFactory =
-    std::function<std::unique_ptr<ReceiverExtension>(EventLoop& loop, ProcessRunner& runner, Logger& log)>;
+using ExtensionFactory = std::function<std::unique_ptr<ReceiverExtension>(EventLoop& loop, ProcessRunner& runner,
+                                                                          Logger& log, const Translator* translator)>;
 
 // run (foreground) or service mode of W1 - W4 with the OS platform (CLI-1, SVC-5).
 int run_daemon(ProgramKind kind, const RunOptions& options, bool service_mode, const ExtensionFactory& extension);
