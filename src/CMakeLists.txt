@@ -41,9 +41,23 @@ if(WIN32)
   target_link_libraries(wolng_platform PUBLIC wolng_core bcrypt ws2_32 iphlpapi crypt32 shell32 ole32 advapi32)
 elseif(APPLE)
   add_library(wolng_platform STATIC
+    platform/common.cpp
+    platform/host_hooks.cpp
+    platform/posix/api.cpp
+    platform/posix/console_posix.cpp
+    platform/posix/file_store.cpp
+    platform/posix/host_posix.cpp
+    platform/posix/misc_posix.cpp
+    platform/posix/process_posix.cpp
+    platform/posix/udp_posix.cpp
     platform/macos/api.cpp
-    platform/macos/crypto_macos.cpp)
-  target_link_libraries(wolng_platform PUBLIC wolng_core)
+    platform/macos/crypto_macos.cpp
+    platform/macos/host_macos.cpp
+    platform/macos/loop_macos.cpp
+    platform/macos/netmon_macos.cpp
+    platform/macos/sockaddr_macos.cpp
+    platform/macos/system_macos.cpp)
+  target_link_libraries(wolng_platform PUBLIC wolng_core "-framework CoreFoundation" "-framework Security")
 else()
   find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto)
   add_library(wolng_platform STATIC
