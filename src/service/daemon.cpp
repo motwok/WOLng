@@ -4,10 +4,37 @@
 #include "platform/console.hpp"
 #include "platform/crypto.hpp"
 
+#include <cstdlib>
 #include <iostream>
 #include <iterator>
 
 namespace wolng {
+
+namespace {
+
+std::unique_ptr<UdpListener> listener(EventLoop& loop, std::function<void(const Datagram&)> fn,
+                                      std::function<void()>& on_stop, std::function<void()>& on_reload)
+{
+#if defined(WOLNG_TEST_HOOKS)
+    // Integration tests stop and reload the service with these datagrams.
+    fn = [&on_stop, &on_reload, fn = std::move(fn)](const Datagram& d) {
+        const std::string text(d.payload.begin(), d.payload.end());
+        if (text == "WOLNG_TEST_STOP") {
+            on_stop();
+        } else if (text == "WOLNG_TEST_RELOAD") {
+            on_reload();
+        } else {
+            fn(d);
+        }
+    };
+#else
+    (void)on_stop;
+    (void)on_reload;
+#endif
+    return make_udp_listener(loop, std::move(fn));
+}
+
+} // namespace
 
 int run_daemon(ProgramKind kind, const RunOptions& options, bool service_mode, const ExtensionFactory& extension)
 {
@@ -34,14 +61,22 @@ int run_daemon(ProgramKind kind, const RunOptions& options, bool service_mode, c
         deps.translator = translator.get();
         deps.extension = ext.get();
         auto* loop_ptr = loop.get();
-        deps.make_listener = [loop_ptr](std::function<void(const Datagram&)> fn) {
-            return make_udp_listener(*loop_ptr, std::move(fn));
+        // Stop requests may come from other threads (console, service manager): post to the loop.
+        std::function<void()> on_stop = [loop_ptr] {
+            loop_ptr->post([loop_ptr] {
+                loop_ptr->stop();
+            });
         };
+        std::function<void()> on_reload;
+        deps.make_listener = [&](std::function<void(const Datagram&)> fn) { return listener(*loop, std::move(fn), on_stop, on_reload); };
         Receiver receiver(deps);
+        on_reload = [&receiver] {
+            receiver.reload();
+        };
 
-        auto handlers = install_stop_handlers(*loop, [loop_ptr] { loop_ptr->stop(); }, [&receiver] { receiver.reload(); });
+        auto handlers = install_stop_handlers(*loop, on_stop, on_reload);
         if (service != nullptr) {
-            service->set_stop_handler([loop_ptr] { loop_ptr->post([loop_ptr] { loop_ptr->stop(); }); });
+            service->set_stop_handler(on_stop);
         }
         auto started = handlers ? receiver.start(options.level) : handlers;
         if (!started) {
@@ -54,9 +89,9 @@ int run_daemon(ProgramKind kind, const RunOptions& options, bool service_mode, c
             service->ready();
         }
 #if defined(WOLNG_TEST_HOOKS)
-        // Integration tests end the service cleanly so that coverage data is written.
+        // Safety net for integration tests that fail before sending the stop datagram.
         if (const char* ms = std::getenv("WOLNG_TEST_EXIT_AFTER_MS")) {
-            loop->add_timer(std::chrono::milliseconds(std::atoi(ms)), [loop_ptr] { loop_ptr->stop(); });
+            loop->add_timer(std::chrono::milliseconds(std::atoi(ms)), on_stop);
         }
 #endif
         loop->run();
@@ -102,9 +137,7 @@ ServiceCliEnv platform_cli_env(ProgramKind kind, const ExtensionFactory& extensi
         }
         return macs;
     };
-    env.read_stdin = [] {
-        return std::string(std::istreambuf_iterator<char>(std::cin), std::istreambuf_iterator<char>());
-    };
+    env.read_stdin = read_all_stdin;
     env.run = [kind, extension](const RunOptions& options) { return run_daemon(kind, options, false, extension); };
     env.service = [kind, extension] { return run_daemon(kind, RunOptions{}, true, extension); };
     env.out = &std::cout;

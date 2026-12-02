@@ -142,20 +142,7 @@ Status Receiver::start(std::optional<Level> level)
     if (!watch) {
         return watch.error();
     }
-    auto net = deps_.network->start(*deps_.loop, [this] {
-        if (!config_.rebind) {
-            return;
-        }
-        auto list = deps_.network->interfaces();
-        if (list) {
-            interfaces_ = std::move(*list);
-        }
-        refresh_network();
-        update_sockets(false);
-        Event e{"listen_changed", Level::info, {}};
-        e.add("endpoints", join(endpoints(), ","));
-        deps_.log->write(e);
-    });
+    auto net = deps_.network->start(*deps_.loop, [this] { network_changed(); });
     if (!net) {
         Event e{"listen_failed", Level::error, {}};
         e.add("error", render(deps_.translator, net.error()));
@@ -166,6 +153,22 @@ Status Receiver::start(std::optional<Level> level)
     e.add("version", version_string).add("config", deps_.store->describe()).add("endpoints", join(endpoints(), ","));
     deps_.log->write(e);
     return ok_status();
+}
+
+void Receiver::network_changed()
+{
+    if (!config_.rebind) {
+        return;
+    }
+    auto list = deps_.network->interfaces();
+    if (list) {
+        interfaces_ = std::move(*list);
+    }
+    refresh_network();
+    update_sockets(false);
+    Event e{"listen_changed", Level::info, {}};
+    e.add("endpoints", join(endpoints(), ","));
+    deps_.log->write(e);
 }
 
 void Receiver::stop()

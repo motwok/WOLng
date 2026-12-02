@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "platform/host_hooks.hpp"
+#include "platform/linux/translator_linux.hpp"
 #include "platform/posix/api.hpp"
 #include "platform/posix/file_store.hpp"
 #include "platform/posix/host_posix.hpp"
@@ -59,10 +60,10 @@ public:
 
 class GettextTranslator final : public Translator {
 public:
-    GettextTranslator()
+    explicit GettextTranslator(const std::string& locale_dir)
     {
         std::setlocale(LC_ALL, "");
-        bindtextdomain("wolng", "/usr/share/locale");
+        bindtextdomain("wolng", locale_dir.c_str());
         bind_textdomain_codeset("wolng", "UTF-8");
     }
 
@@ -123,9 +124,14 @@ std::unique_ptr<LogSink> make_service_sink(ProgramKind)
     return std::make_unique<JournalSink>();
 }
 
+std::unique_ptr<Translator> make_gettext_translator(const std::string& locale_dir)
+{
+    return std::make_unique<GettextTranslator>(locale_dir);
+}
+
 std::unique_ptr<Translator> make_translator()
 {
-    return std::make_unique<GettextTranslator>();
+    return make_gettext_translator("/usr/share/locale");
 }
 
 } // namespace wolng

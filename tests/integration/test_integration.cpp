@@ -134,6 +134,15 @@ protected:
         }
     }
 
+    // Test builds stop on this datagram (daemon.cpp).
+    static void send_text(std::uint16_t port, const std::string& text)
+    {
+        (void)make_udp_sender()->send(ipv4(127, 0, 0, 1), port,
+                                      {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()}, {});
+    }
+
+    static void stop_service(std::uint16_t port) { send_text(port, "WOLNG_TEST_STOP"); }
+
     std::string key_of(const std::string& program, const std::string& id)
     {
         auto r = run({bin(program), "key", "show", id});
@@ -179,18 +188,21 @@ TEST_F(Programs, SenderToHostService)
                   .exit_code,
               0);
 
-    set_env("WOLNG_TEST_EXIT_AFTER_MS", "4000");
+    set_env("WOLNG_TEST_EXIT_AFTER_MS", "60000");
     auto service = start({bin("wolng-hostd"), "run"});
     unset_env("WOLNG_TEST_EXIT_AFTER_MS");
-    pause(1000);
+    pause(2000);
     EXPECT_EQ(run({bin("wolng"), "self", "-action", "shutdown"}).exit_code, 0);
     EXPECT_EQ(run({bin("wolng"), "02:00:00:00:00:31", "[::1]:47100", "-keyid", "5"}).exit_code, 0);
     EXPECT_EQ(run({bin("wolng"), "self", "-action", "stop"}).exit_code, 0);
     EXPECT_EQ(run({bin("wolng"), "self", "-action", "shutdown-now"}).exit_code, 0);
     EXPECT_EQ(run({bin("wolng"), "02:00:00:00:00:31", "127.0.0.1", "-port", "47100"}).exit_code, 0);
     EXPECT_EQ(run({bin("wolng-hostd"), "config", "set", "host", "restart_delay", "0"}).exit_code, 0);
-    pause(1500);
+    pause(3000);
     EXPECT_EQ(run({bin("wolng"), "self", "-action", "restart"}).exit_code, 0);
+    send_text(47100, "WOLNG_TEST_RELOAD");
+    pause(500);
+    stop_service(47100);
     const auto r = wait(service);
     EXPECT_EQ(r.exit_code, 0) << r.err;
     const auto& log = r.err;
@@ -202,7 +214,21 @@ TEST_F(Programs, SenderToHostService)
     EXPECT_TRUE(contains(log, "reason=totp_required")) << log;
     EXPECT_TRUE(contains(log, "config_reloaded sections=host")) << log;
     EXPECT_TRUE(contains(log, "hook=host_restart delay=0")) << log;
+    EXPECT_TRUE(contains(log, "config_reloaded sections=-")) << log;
     EXPECT_TRUE(contains(log, " info stopped")) << log;
+}
+
+TEST_F(Programs, KeyFromStandardInputAndAdminCheck)
+{
+    // Standard input of the child is empty: no valid key.
+    EXPECT_EQ(run({bin("wolng-hostd"), "key", "set", "9", "-"}).exit_code, 1);
+    EXPECT_EQ(run({bin("wolng"), "key", "set", "9", "-"}).exit_code, 1);
+    // Without the test root the real administrator check applies; the result depends on the account.
+    unset_env("WOLNG_TEST_ROOT");
+    EXPECT_EQ(run({bin("wolng-hostd"), "version"}).exit_code, 0);
+    const auto listed = run({bin("wolng-hostd"), "target", "list"});
+    EXPECT_TRUE(listed.exit_code == 0 || contains(listed.err, "administrator")) << listed.err;
+    set_env("WOLNG_TEST_ROOT", root_);
 }
 
 TEST_F(Programs, RelayChainToHostService)
@@ -228,17 +254,20 @@ TEST_F(Programs, RelayChainToHostService)
     EXPECT_EQ(run({bin("wolng-relay"), "target", "list"}).exit_code, 0);
     ASSERT_EQ(run({bin("wolng"), "key", "set", "7", key}).exit_code, 0);
 
-    set_env("WOLNG_TEST_EXIT_AFTER_MS", "3500");
+    set_env("WOLNG_TEST_EXIT_AFTER_MS", "60000");
     auto host = start({bin("wolng-hostd"), "run", "-log-level", "debug"});
     auto relay = start({bin("wolng-relay"), "run", "-log-level", "debug"});
     unset_env("WOLNG_TEST_EXIT_AFTER_MS");
-    pause(1000);
+    pause(2000);
     EXPECT_EQ(run({bin("wolng"), "02:00:00:00:00:41", "127.0.0.1:47111", "-keyid", "7", "-action", "shutdown"})
                   .exit_code,
               0);
     EXPECT_EQ(run({bin("wolng"), "02:00:00:00:00:41", "127.0.0.1:47111", "-keyid", "7"}).exit_code, 0);
     EXPECT_EQ(run({bin("wolng"), "02:00:00:00:00:41", "127.0.0.1:47111"}).exit_code, 0);
     EXPECT_EQ(run({bin("wolng"), "02:00:00:00:00:99", "127.0.0.1:47111"}).exit_code, 0);
+    pause(500);
+    stop_service(47110);
+    stop_service(47111);
     const auto h = wait(host);
     const auto r = wait(relay);
     EXPECT_TRUE(contains(r.err, "forwarded")) << r.err;
@@ -254,14 +283,15 @@ TEST_F(Programs, RelayChainToHostService)
 TEST_F(Programs, StartFailures)
 {
     ASSERT_EQ(run({bin("wolng-hostd"), "config", "set", "general", "listen", "47120"}).exit_code, 0);
-    set_env("WOLNG_TEST_EXIT_AFTER_MS", "500");
+    set_env("WOLNG_TEST_EXIT_AFTER_MS", "60000");
     auto a = start({bin("wolng-hostd"), "run"});
-    pause(300);
+    pause(2000);
     // Second instance on the same port: no socket (NET-4), exit 1.
     const auto b = run({bin("wolng-hostd"), "run"});
     unset_env("WOLNG_TEST_EXIT_AFTER_MS");
     EXPECT_EQ(b.exit_code, 1);
     EXPECT_TRUE(contains(b.err, "listen_failed")) << b.err;
+    stop_service(47120);
     EXPECT_EQ(wait(a).exit_code, 0);
 #if !defined(_WIN32)
     std::ofstream(root_ + "/wolng-hostd.conf") << "[general]\nlisten = nonsense\n";
@@ -289,7 +319,8 @@ TEST_F(Programs, ServiceMode)
     std::snprintf(addr.sun_path, sizeof addr.sun_path, "%s", path.c_str());
     ASSERT_EQ(bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr), 0);
     set_env("NOTIFY_SOCKET", path);
-    set_env("WOLNG_TEST_EXIT_AFTER_MS", "500");
+    // The safety timer ends this one: the readiness message is what is tested.
+    set_env("WOLNG_TEST_EXIT_AFTER_MS", "1500");
     const auto r = run({bin("wolng-hostd"), "service"});
     unset_env("NOTIFY_SOCKET");
     unset_env("WOLNG_TEST_EXIT_AFTER_MS");

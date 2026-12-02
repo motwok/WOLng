@@ -28,7 +28,8 @@ target_link_libraries(wolng_tests PRIVATE
   "$<LINK_LIBRARY:WHOLE_ARCHIVE,wolng_relay,wolng_sender,wolng_service,wolng_platform,wolng_core>"
   GTest::gtest GTest::gtest_main)
 target_include_directories(wolng_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-target_compile_definitions(wolng_tests PRIVATE WOLNG_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/vectors")
+target_compile_definitions(wolng_tests PRIVATE WOLNG_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/vectors"
+                                              WOLNG_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 wolng_target_settings(wolng_tests)
 add_test(NAME wolng_tests COMMAND wolng_tests)
 

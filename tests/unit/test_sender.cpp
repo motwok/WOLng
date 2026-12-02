@@ -108,6 +108,7 @@ TEST_F(Sender, HelpVersionUsage)
     EXPECT_EQ(out.str().rfind("wolng ", 0), 0U);
     EXPECT_EQ(run({}), 2);
     EXPECT_EQ(run({"version", "x"}), 2);
+    EXPECT_EQ(run({"help", "x"}), 2);
     EXPECT_EQ(run({"-config"}), 2);
 }
 
@@ -212,6 +213,9 @@ TEST_F(Sender, KeySelection)
     EXPECT_EQ(run({"02:00:00:00:00:01", "-keyid", "6"}), 1); // key id without key
     EXPECT_EQ(run({"02:00:00:00:00:01", "-keyid", "6", "-code", "123456"}), 0);
     EXPECT_EQ(last().password->code, 123456U);
+
+    EXPECT_EQ(run({"target", "add", "t", "02:00:00:00:00:01"}), 0);
+    EXPECT_NE(files["default.conf"].find("[general]\nkeyid = 5\n"), std::string::npos);
 
     files["default.conf"] = "";
     EXPECT_EQ(run({"02:00:00:00:00:01", "-key", "MFRGGZDFMZTWQ2LK"}), 2);

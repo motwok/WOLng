@@ -19,10 +19,16 @@
 #include <cerrno>
 #include <cstdlib>
 #include <fstream>
+#include <iostream>
+#include <sstream>
 #include <thread>
 
 #if defined(__linux__)
 #include "platform/linux/api.hpp"
+#include "platform/linux/translator_linux.hpp"
+
+#include <clocale>
+#include <filesystem>
 #endif
 
 using namespace wolng;
@@ -263,6 +269,12 @@ TEST_F(Posix, UdpErrors)
     EXPECT_TRUE(sender->send(ipv4(127, 0, 0, 1), 9, std::vector<std::uint8_t>(1), "lo"));
     EXPECT_FALSE(sender->send(ipv4(127, 0, 0, 1), 9, std::vector<std::uint8_t>(1), "nosuchif0"));
 
+#if defined(__linux__)
+    linux_api().epoll_ctl = [](int, int, int, epoll_event*) { return -1; };
+    EXPECT_FALSE(listener->open(47014, Family::v4));
+    linux_api() = saved_linux;
+#endif
+
     // recvmsg error ends the receive loop.
     std::vector<Datagram> got;
     auto l2 = make_udp_listener(*loop, [&](const Datagram& d) { got.push_back(d); });
@@ -403,6 +415,8 @@ TEST_F(Posix, FileErrors)
     EXPECT_FALSE(write_file_atomic(file, "x", 0600));
     EXPECT_FALSE(read_private_file(file));
     EXPECT_FALSE(store.read_config());
+    EXPECT_FALSE(store.set_config(config_schema(ProgramKind::hostd)[0], "", config_schema(ProgramKind::hostd)[0].keys[0],
+                                  {"9"}));
     api = saved_posix;
     api.read = [](int, void*, size_t) -> ssize_t { return -1; };
     EXPECT_FALSE(read_text_file(file));
@@ -729,6 +743,17 @@ TEST_F(Posix, SystemGlue)
     EXPECT_NE(text.find(" info stopped\n"), std::string::npos);
 
     EXPECT_FALSE(make_translator()->lookup("err_usage"));
+#if defined(__linux__)
+    // German catalog compiled from l10n/de-DE.po (needs msgfmt and the de_DE.UTF-8 locale).
+    std::filesystem::create_directories(dir + "/de/LC_MESSAGES");
+    ASSERT_EQ(std::system(("msgfmt -o " + dir + "/de/LC_MESSAGES/wolng.mo " WOLNG_SOURCE_DIR "/l10n/de-DE.po").c_str()), 0);
+    setenv("LC_ALL", "de_DE.UTF-8", 1);
+    const auto german = make_gettext_translator(dir);
+    unsetenv("LC_ALL");
+    EXPECT_EQ(german->lookup("err_key_missing"), "Schl\u00fcssel {1} gibt es nicht.");
+    EXPECT_FALSE(german->lookup("no_such_id"));
+    std::setlocale(LC_ALL, "C");
+#endif
 
     setenv("WOLNG_TEST_ROOT", dir.c_str(), 1);
     EXPECT_EQ(make_service_store(ProgramKind::hostd)->describe(), dir + "/wolng-hostd.conf");
@@ -756,6 +781,11 @@ TEST_F(Posix, SystemGlue)
 
 TEST_F(Posix, ClockAndWipe)
 {
+    std::istringstream in("abc\n");
+    auto* old = std::cin.rdbuf(in.rdbuf());
+    EXPECT_EQ(read_all_stdin(), "abc\n");
+    std::cin.rdbuf(old);
+    sleep_until_unix(0);
     EXPECT_GT(system_clock().unix_time(), 1700000000);
     const auto a = system_clock().steady();
     EXPECT_GE(system_clock().steady(), a);

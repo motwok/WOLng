@@ -27,12 +27,8 @@ int sender_main(int argc, char** argv)
         udp = make_udp_sender();
         return udp->send(ip, port, payload, {});
     };
-    env.sleep_until = [](std::int64_t unix_time) {
-        std::this_thread::sleep_until(std::chrono::system_clock::time_point(std::chrono::seconds(unix_time)));
-    };
-    env.read_stdin = [] {
-        return std::string(std::istreambuf_iterator<char>(std::cin), std::istreambuf_iterator<char>());
-    };
+    env.sleep_until = sleep_until_unix;
+    env.read_stdin = read_all_stdin;
     env.host_name = host_name;
     env.translator = translator.get();
     env.out = &std::cout;

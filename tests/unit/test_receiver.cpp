@@ -383,6 +383,8 @@ TEST_F(Fixture, BindingFilter)
     EXPECT_EQ(count(), ++n);
     send(9, ipv4(192, 168, 1, 255), 1); // directed broadcast of another interface
     EXPECT_EQ(count(), n);
+    send(9, ipv4(255, 255, 255, 255), 1); // broadcast on an interface without the address
+    EXPECT_EQ(count(), n);
     send(9, ipv4(10, 1, 1, 1), 2);
     EXPECT_EQ(count(), n);
     send(9, *parse_ip("fe80::1"), 2);

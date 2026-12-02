@@ -87,6 +87,7 @@ private:
 
     Expected<Loaded> load();
     void apply(Loaded loaded);
+    void network_changed();
     void refresh_network();
     void update_sockets(bool log_failures);
     bool accepted(const Datagram& d) const;

@@ -3,6 +3,7 @@
 
 #include "core/expected.hpp"
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -13,6 +14,12 @@ void init_console();
 
 // Arguments without the program name, UTF-8 (Windows: from the wide command line).
 std::vector<std::string> command_line_args(int argc, char** argv);
+
+// Everything on standard input (key set ... -).
+std::string read_all_stdin();
+
+// Blocks until the given Unix time (SD-8).
+void sleep_until_unix(std::int64_t unix_time);
 
 // Default sender file (SD-3).
 std::string default_sender_config();
