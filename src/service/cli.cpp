@@ -234,10 +234,11 @@ private:
         const auto* section = find_section(env_.kind, section_name);
         const KeyInfo* key = section == nullptr ? nullptr : find_key(*section, key_name);
         const auto canon = section == nullptr ? std::nullopt : canonical_arg(section->arg, section_arg);
-        const bool arg_ok = section != nullptr && (section->arg == ArgKind::none ? section_arg.empty() : canon.has_value());
+        const bool arg_ok =
+            section != nullptr && (section->arg == ArgKind::none ? section_arg.empty() : canon.has_value());
         if (key == nullptr || !arg_ok) {
-            return fail(make_error("err_bad_setting", {section_name + (section_arg.empty() ? "" : " " + section_arg),
-                                                       key_name}));
+            return fail(make_error("err_bad_setting",
+                                   {section_name + (section_arg.empty() ? "" : " " + section_arg), key_name}));
         }
         std::vector<std::string> values;
         if (key->list) {
@@ -425,9 +426,8 @@ private:
                     ids.push_back(std::to_string(k));
                 }
                 *env_.out << id << '\t' << info.name << '\t' << (macs.empty() ? "-" : join(macs, ",")) << '\t'
-                          << (ids.empty() ? "-" : join(ids, ",")) << '\t'
-                          << (grant.start_without_totp ? "yes" : "no") << '\t' << (info.present ? "ok" : "missing")
-                          << '\n';
+                          << (ids.empty() ? "-" : join(ids, ",")) << '\t' << (grant.start_without_totp ? "yes" : "no")
+                          << '\t' << (info.present ? "ok" : "missing") << '\n';
             }
             return 0;
         }
@@ -464,8 +464,7 @@ private:
             for (std::size_t i = 3; i < args_.size(); ++i) {
                 const auto id = keyid_arg(i);
                 if (sub == "revoke") {
-                    grant.keyids.erase(std::remove(grant.keyids.begin(), grant.keyids.end(), id),
-                                       grant.keyids.end());
+                    grant.keyids.erase(std::remove(grant.keyids.begin(), grant.keyids.end(), id), grant.keyids.end());
                 } else if (d->keys.count(id) == 0) {
                     return fail(make_error("err_key_missing", {std::to_string(id)}));
                 } else if (!grant.allows(id)) {

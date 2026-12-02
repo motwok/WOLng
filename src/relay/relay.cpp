@@ -144,7 +144,8 @@ void Relay::handle(const Datagram& d, const PacketParse& parse, Event event, Rec
     }
 
     std::vector<std::uint8_t> payload = d.payload;
-    const bool strip = per_mac != nullptr && per_mac->strip_password ? *per_mac->strip_password : config_.strip_password;
+    const bool strip =
+        per_mac != nullptr && per_mac->strip_password ? *per_mac->strip_password : config_.strip_password;
     if (strip && verified && action == Action::start && payload.size() == packet_size_password) {
         payload.resize(packet_size_plain);
     }
@@ -170,8 +171,8 @@ void Relay::send_to(const ForwardEntry& target, std::vector<std::uint8_t> payloa
         return;
     }
     // Name resolution blocks, so it runs in a worker thread (RL-1).
-    std::thread([shared = shared_, resolver = resolver_, target, payload = std::move(payload), event,
-                 &log, this]() mutable {
+    std::thread([shared = shared_, resolver = resolver_, target, payload = std::move(payload), event, &log,
+                 this]() mutable {
         auto ip = resolver(target.destination.host);
         std::lock_guard lock(shared->mutex);
         if (shared->loop == nullptr) {

@@ -339,7 +339,7 @@ TEST_F(Posix, FileStoreReadWriteAndWatch)
     ASSERT_TRUE(store.write_keys(keys));
     EXPECT_EQ(load_targets(store.read_targets()->document).targets, targets);
     EXPECT_EQ(load_keys(store.read_keys()->document).keys.at(1).secret, keys[1].secret);
-    struct stat st {};
+    struct stat st{};
     stat(store.keys_path().c_str(), &st);
     EXPECT_EQ(st.st_mode & 0777, 0600U);
     EXPECT_TRUE(store.check_trust());
@@ -401,8 +401,8 @@ TEST_F(Posix, FileErrors)
     };
     EXPECT_FALSE(store.write_targets({}));
     EXPECT_FALSE(store.write_keys({}));
-    EXPECT_FALSE(store.set_config(config_schema(ProgramKind::hostd)[0], "", config_schema(ProgramKind::hostd)[0].keys[0],
-                                  {"9"}));
+    EXPECT_FALSE(store.set_config(config_schema(ProgramKind::hostd)[0], "",
+                                  config_schema(ProgramKind::hostd)[0].keys[0], {"9"}));
     auto loop = make_event_loop();
     EXPECT_FALSE(store.watch(*loop, [] {}));
     EXPECT_FALSE(write_private_file(dir + "/a/b.conf", "x"));
@@ -415,8 +415,8 @@ TEST_F(Posix, FileErrors)
     EXPECT_FALSE(write_file_atomic(file, "x", 0600));
     EXPECT_FALSE(read_private_file(file));
     EXPECT_FALSE(store.read_config());
-    EXPECT_FALSE(store.set_config(config_schema(ProgramKind::hostd)[0], "", config_schema(ProgramKind::hostd)[0].keys[0],
-                                  {"9"}));
+    EXPECT_FALSE(store.set_config(config_schema(ProgramKind::hostd)[0], "",
+                                  config_schema(ProgramKind::hostd)[0].keys[0], {"9"}));
     api = saved_posix;
     api.read = [](int, void*, size_t) -> ssize_t { return -1; };
     EXPECT_FALSE(read_text_file(file));
@@ -580,7 +580,9 @@ TEST_F(Posix, LinuxHostControl)
 {
     const auto script = dir + "/shutdown";
     const auto log_file = dir + "/calls";
-    write_text(script, "#!/bin/sh\necho \"$@\" >> " + log_file + "\n[ \"$1\" = \"-c\" ] && exit 0\n[ \"$3\" = fail ] && exit 1\nexit 0\n",
+    write_text(script,
+               "#!/bin/sh\necho \"$@\" >> " + log_file +
+                   "\n[ \"$1\" = \"-c\" ] && exit 0\n[ \"$3\" = fail ] && exit 1\nexit 0\n",
                0700);
     const auto marker = dir + "/scheduled";
     auto loop = make_event_loop();
@@ -746,7 +748,8 @@ TEST_F(Posix, SystemGlue)
 #if defined(__linux__)
     // German catalog compiled from l10n/de-DE.po (needs msgfmt and the de_DE.UTF-8 locale).
     std::filesystem::create_directories(dir + "/de/LC_MESSAGES");
-    ASSERT_EQ(std::system(("msgfmt -o " + dir + "/de/LC_MESSAGES/wolng.mo " WOLNG_SOURCE_DIR "/l10n/de-DE.po").c_str()), 0);
+    ASSERT_EQ(std::system(("msgfmt -o " + dir + "/de/LC_MESSAGES/wolng.mo " WOLNG_SOURCE_DIR "/l10n/de-DE.po").c_str()),
+              0);
     setenv("LC_ALL", "de_DE.UTF-8", 1);
     const auto german = make_gettext_translator(dir);
     unsetenv("LC_ALL");
@@ -769,10 +772,13 @@ TEST_F(Posix, SystemGlue)
     EXPECT_NE(make_host_control(*loop, *runner, log), nullptr);
 
     std::vector<std::string> got;
-    ASSERT_TRUE(install_stop_handlers(*loop, [&] {
-        got.push_back("stop");
-        loop->stop();
-    }, [&] { got.push_back("reload"); }));
+    ASSERT_TRUE(install_stop_handlers(
+        *loop,
+        [&] {
+            got.push_back("stop");
+            loop->stop();
+        },
+        [&] { got.push_back("reload"); }));
     raise(SIGHUP);
     raise(SIGTERM);
     run(*loop);

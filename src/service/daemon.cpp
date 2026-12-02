@@ -62,17 +62,13 @@ int run_daemon(ProgramKind kind, const RunOptions& options, bool service_mode, c
         deps.extension = ext.get();
         auto* loop_ptr = loop.get();
         // Stop requests may come from other threads (console, service manager): post to the loop.
-        std::function<void()> on_stop = [loop_ptr] {
-            loop_ptr->post([loop_ptr] {
-                loop_ptr->stop();
-            });
-        };
+        std::function<void()> on_stop = [loop_ptr] { loop_ptr->post([loop_ptr] { loop_ptr->stop(); }); };
         std::function<void()> on_reload;
-        deps.make_listener = [&](std::function<void(const Datagram&)> fn) { return listener(*loop, std::move(fn), on_stop, on_reload); };
-        Receiver receiver(deps);
-        on_reload = [&receiver] {
-            receiver.reload();
+        deps.make_listener = [&](std::function<void(const Datagram&)> fn) {
+            return listener(*loop, std::move(fn), on_stop, on_reload);
         };
+        Receiver receiver(deps);
+        on_reload = [&receiver] { receiver.reload(); };
 
         auto handlers = install_stop_handlers(*loop, on_stop, on_reload);
         if (service != nullptr) {

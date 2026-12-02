@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-#include "platform/windows/loop_windows.hpp"
 #include "platform/windows/process_windows.hpp"
+#include "platform/windows/loop_windows.hpp"
 
 #include <atomic>
 #include <memory>
@@ -36,10 +36,10 @@ struct Child {
 HANDLE make_pipe(HANDLE& read)
 {
     static std::atomic<unsigned> counter{0};
-    const auto name = L"\\\\.\\pipe\\wolng-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
-                      std::to_wstring(++counter);
-    read = win_api().CreateNamedPipeW(name.c_str(), PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED |
-                                                        FILE_FLAG_FIRST_PIPE_INSTANCE,
+    const auto name =
+        L"\\\\.\\pipe\\wolng-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(++counter);
+    read = win_api().CreateNamedPipeW(name.c_str(),
+                                      PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
                                       PIPE_TYPE_BYTE | PIPE_WAIT, 1, 0, 65536, 0, nullptr);
     if (read == INVALID_HANDLE_VALUE) {
         return INVALID_HANDLE_VALUE;
@@ -62,8 +62,8 @@ public:
         const HANDLE out_write = make_pipe(child->out.read);
         const HANDLE err_write = make_pipe(child->err.read);
         SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
-        const HANDLE null_in =
-            win_api().CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
+        const HANDLE null_in = win_api().CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
+                                                     OPEN_EXISTING, 0, nullptr);
         STARTUPINFOW si{};
         si.cb = sizeof si;
         si.dwFlags = STARTF_USESTDHANDLES;
@@ -75,7 +75,7 @@ public:
         const bool handles_ok =
             out_write != INVALID_HANDLE_VALUE && err_write != INVALID_HANDLE_VALUE && null_in != INVALID_HANDLE_VALUE;
         const BOOL started = handles_ok && win_api().CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE,
-                                                                     CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+                                                                    CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
         const DWORD error = GetLastError();
         for (HANDLE h : {out_write, err_write, null_in}) {
             if (h != INVALID_HANDLE_VALUE) {

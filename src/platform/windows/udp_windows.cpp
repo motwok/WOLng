@@ -114,8 +114,8 @@ public:
         DWORD bytes = 0;
         BOOL no_reset = FALSE;
         if (rc == 0) {
-            rc = api.WSAIoctl(s, SIO_GET_EXTENSION_FUNCTION_POINTER, &guid, sizeof guid, &r->recvmsg,
-                              sizeof r->recvmsg, &bytes, nullptr, nullptr);
+            rc = api.WSAIoctl(s, SIO_GET_EXTENSION_FUNCTION_POINTER, &guid, sizeof guid, &r->recvmsg, sizeof r->recvmsg,
+                              &bytes, nullptr, nullptr);
         }
         if (rc == 0) {
             rc = api.WSAIoctl(s, SIO_UDP_CONNRESET, &no_reset, sizeof no_reset, nullptr, 0, &bytes, nullptr, nullptr);
@@ -165,11 +165,14 @@ private:
     {
         DWORD transferred = 0;
         DWORD flags = 0;
-        if (WSAGetOverlappedResult(r->socket, &r->op.overlapped, &transferred, FALSE, &flags)) {
+        const bool ok = WSAGetOverlappedResult(r->socket, &r->op.overlapped, &transferred, FALSE, &flags);
+        // Longer than the buffer: delivered one byte longer, so it is never a valid packet.
+        const bool truncated = !ok && WSAGetLastError() == WSAEMSGSIZE;
+        if (ok || truncated) {
             Datagram d;
             d.local_port = r->port;
             d.payload.assign(r->buffer, r->buffer + bytes);
-            if ((r->msg.dwFlags & MSG_TRUNC) != 0) {
+            if (truncated) {
                 d.payload.push_back(0);
             }
             from_sockaddr(reinterpret_cast<const sockaddr*>(&r->from), d.source, d.source_port);
@@ -278,8 +281,8 @@ private:
             return it->second.socket;
         }
         auto& api = win_api();
-        const SOCKET s = api.WSASocketW(family == Family::v4 ? AF_INET : AF_INET6, SOCK_DGRAM, IPPROTO_UDP, nullptr,
-                                        0, WSA_FLAG_NO_HANDLE_INHERIT);
+        const SOCKET s = api.WSASocketW(family == Family::v4 ? AF_INET : AF_INET6, SOCK_DGRAM, IPPROTO_UDP, nullptr, 0,
+                                        WSA_FLAG_NO_HANDLE_INHERIT);
         if (s == INVALID_SOCKET) {
             return socket_error("socket", 0, family, WSAGetLastError());
         }
@@ -295,10 +298,10 @@ private:
             }
             // IP_UNICAST_IF takes the index in network byte order for IPv4.
             const DWORD value = family == Family::v4 ? htonl(index) : index;
-            rc = family == Family::v4 ? api.setsockopt(s, IPPROTO_IP, IP_UNICAST_IF,
-                                                       reinterpret_cast<const char*>(&value), sizeof value)
-                                      : api.setsockopt(s, IPPROTO_IPV6, IPV6_UNICAST_IF,
-                                                       reinterpret_cast<const char*>(&value), sizeof value);
+            rc = family == Family::v4
+                     ? api.setsockopt(s, IPPROTO_IP, IP_UNICAST_IF, reinterpret_cast<const char*>(&value), sizeof value)
+                     : api.setsockopt(s, IPPROTO_IPV6, IPV6_UNICAST_IF, reinterpret_cast<const char*>(&value),
+                                      sizeof value);
         }
         auto addr = to_sockaddr(IpAddress{family, {}}, 0);
         if (rc == 0) {
@@ -311,8 +314,8 @@ private:
         if (rc != 0) {
             const int error = WSAGetLastError();
             closesocket(s);
-            return make_error("err_send_socket", {iface.empty() ? "-" : iface,
-                                                  win_error_text(static_cast<DWORD>(error))});
+            return make_error("err_send_socket",
+                              {iface.empty() ? "-" : iface, win_error_text(static_cast<DWORD>(error))});
         }
         IpAddress ignored;
         std::uint16_t local_port = 0;
@@ -360,7 +363,7 @@ Expected<IpAddress> resolve_host(const std::string& host)
             slot = ip;
         }
     }
-    FreeAddrInfoW(list);
+    win_api().FreeAddrInfoW(list);
     if (v4) {
         return *v4;
     }

@@ -96,8 +96,7 @@ struct Fixture : ::testing::Test {
         receiver = std::make_unique<Receiver>(deps);
     }
 
-    Datagram datagram(const Mac& mac, std::optional<Action> action, std::uint16_t port = 9,
-                      std::int64_t offset = 0)
+    Datagram datagram(const Mac& mac, std::optional<Action> action, std::uint16_t port = 9, std::int64_t offset = 0)
     {
         Packet p{mac, std::nullopt};
         if (action) {
@@ -315,10 +314,7 @@ TEST_F(Fixture, AmbiguousAndCryptoFailure)
 {
     class ZeroHmac : public HmacSha1 {
     public:
-        Sha1Digest compute(std::span<const std::uint8_t>, std::span<const std::uint8_t>) const override
-        {
-            return {};
-        }
+        Sha1Digest compute(std::span<const std::uint8_t>, std::span<const std::uint8_t>) const override { return {}; }
     } zero;
     hmac = &zero;
     make();

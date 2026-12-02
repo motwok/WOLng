@@ -39,9 +39,9 @@ Expected<std::string> read_private_file(const std::string& path)
         }
         return make_error("err_file", {"open", path, errno_text(errno)});
     }
-    struct stat st {};
-    const bool ok = api.fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == api.geteuid() &&
-                    (st.st_mode & 077) == 0;
+    struct stat st{};
+    const bool ok =
+        api.fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == api.geteuid() && (st.st_mode & 077) == 0;
     api.close(fd);
     if (!ok) {
         return make_error("err_insecure_file", {path, "chmod 600 \"" + path + "\""});

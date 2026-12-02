@@ -116,7 +116,7 @@ std::string FileStore::describe() const
 
 Status FileStore::check_path(const std::string& path, bool directory, bool secret)
 {
-    struct stat st {};
+    struct stat st{};
     if (posix_api().lstat(path.c_str(), &st) != 0) {
         if (errno == ENOENT) {
             return ok_status();

@@ -149,16 +149,16 @@ TEST_F(Sender, KeysAndTargets)
     EXPECT_EQ(out.str(), "nas\t02:00:00:00:00:10\tnas.example\t7\t4\n"
                          "pc\t02:00:00:00:00:12\t-\t-\t-\n"
                          "v6\t02:00:00:00:00:11\tfe80::1\t-\t-\n");
-    for (std::vector<std::string> bad : std::vector<std::vector<std::string>>{
-             {"target", "add", "key", "02:00:00:00:00:10"},
-             {"target", "add", "02:00:00:00:00:13", "02:00:00:00:00:10"},
-             {"target", "add", "x", "zz"},
-             {"target", "add", "x", "00:00:00:00:00:00"},
-             {"target", "add", "x", "02:00:00:00:00:10", "bad host"},
-             {"target", "add", "x"},
-             {"target", "add", "x", "02:00:00:00:00:10", "-keyid", "0"},
-             {"target", "frob"},
-             {"target"}}) {
+    for (std::vector<std::string> bad :
+         std::vector<std::vector<std::string>>{{"target", "add", "key", "02:00:00:00:00:10"},
+                                               {"target", "add", "02:00:00:00:00:13", "02:00:00:00:00:10"},
+                                               {"target", "add", "x", "zz"},
+                                               {"target", "add", "x", "00:00:00:00:00:00"},
+                                               {"target", "add", "x", "02:00:00:00:00:10", "bad host"},
+                                               {"target", "add", "x"},
+                                               {"target", "add", "x", "02:00:00:00:00:10", "-keyid", "0"},
+                                               {"target", "frob"},
+                                               {"target"}}) {
         EXPECT_EQ(run(bad), 2) << bad[2];
     }
     EXPECT_EQ(run({"target", "remove", "pc"}), 0);
@@ -174,8 +174,7 @@ TEST_F(Sender, KeysAndTargets)
     const auto p = last();
     ASSERT_TRUE(p.password);
     EXPECT_EQ(p.password->keyid, 4U);
-    EXPECT_EQ(p.password->code,
-              action_code(system_hmac(), test_key(), time_step(clock.unix), Action::shutdown));
+    EXPECT_EQ(p.password->code, action_code(system_hmac(), test_key(), time_step(clock.unix), Action::shutdown));
 
     EXPECT_EQ(run({"nas", "192.168.1.255", "-port", "9"}), 0);
     EXPECT_EQ(sent.back().ip, ipv4(192, 168, 1, 255));
@@ -224,16 +223,15 @@ TEST_F(Sender, KeySelection)
     EXPECT_EQ(run({"02:00:00:00:00:01", "-code", "123456"}), 2);
     EXPECT_EQ(run({"02:00:00:00:00:01", "-keyid", "1", "-code", "123456", "-action", "stop"}), 2);
     EXPECT_EQ(run({"02:00:00:00:00:01", "-keyid", "1", "-code", "123456", "-key", "MFRGGZDFMZTWQ2LK"}), 2);
-    for (std::vector<std::string> bad : std::vector<std::vector<std::string>>{
-             {"02:00:00:00:00:01", "-code", "12345"},
-             {"02:00:00:00:00:01", "-code", "1234567"},
-             {"02:00:00:00:00:01", "-action", "halt"},
-             {"02:00:00:00:00:01", "-port", "0"},
-             {"02:00:00:00:00:01", "bad host"},
-             {"02:00:00:00:00:01", "a", "b"},
-             {"02:00:00:00:00:01", "-keyid", "x"},
-             {"02:00:00:00:00:01", "-unknown"},
-             {"02:00:00:00:00:01", "-keyid"}}) {
+    for (std::vector<std::string> bad : std::vector<std::vector<std::string>>{{"02:00:00:00:00:01", "-code", "12345"},
+                                                                              {"02:00:00:00:00:01", "-code", "1234567"},
+                                                                              {"02:00:00:00:00:01", "-action", "halt"},
+                                                                              {"02:00:00:00:00:01", "-port", "0"},
+                                                                              {"02:00:00:00:00:01", "bad host"},
+                                                                              {"02:00:00:00:00:01", "a", "b"},
+                                                                              {"02:00:00:00:00:01", "-keyid", "x"},
+                                                                              {"02:00:00:00:00:01", "-unknown"},
+                                                                              {"02:00:00:00:00:01", "-keyid"}}) {
         EXPECT_EQ(run(bad), 2) << bad[1];
     }
 }

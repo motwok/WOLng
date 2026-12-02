@@ -22,8 +22,8 @@ constexpr int ipv4_pktinfo_option = IP_PKTINFO;
 
 Error socket_error(const char* what, std::uint16_t port, Family family, int error)
 {
-    return make_error("err_socket", {what, std::to_string(port), family == Family::v4 ? "IPv4" : "IPv6",
-                                     errno_text(error)});
+    return make_error("err_socket",
+                      {what, std::to_string(port), family == Family::v4 ? "IPv4" : "IPv6", errno_text(error)});
 }
 
 class PosixUdpListener final : public UdpListener {

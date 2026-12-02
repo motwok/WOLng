@@ -164,7 +164,8 @@ private:
                 throw UsageError{};
             }
             std::string value = args_[i + 1];
-            args_.erase(args_.begin() + static_cast<std::ptrdiff_t>(i), args_.begin() + static_cast<std::ptrdiff_t>(i) + 2);
+            args_.erase(args_.begin() + static_cast<std::ptrdiff_t>(i),
+                        args_.begin() + static_cast<std::ptrdiff_t>(i) + 2);
             return value;
         }
         return std::nullopt;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-#include "platform/posix/api.hpp"
 #include "platform/platform.hpp"
+#include "platform/posix/api.hpp"
 
 namespace wolng {
 

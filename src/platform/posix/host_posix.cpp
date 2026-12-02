@@ -47,7 +47,7 @@ void LinuxHostControl::schedule(Action action, std::uint32_t delay_seconds, cons
 
 void LinuxHostControl::cancel(std::function<void(Expected<bool>)> done)
 {
-    struct stat st {};
+    struct stat st{};
     if (posix_api().lstat(marker_.c_str(), &st) != 0) {
         loop_.post([done = std::move(done)] { done(false); });
         return;

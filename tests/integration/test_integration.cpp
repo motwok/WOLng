@@ -184,9 +184,9 @@ TEST_F(Programs, SenderToHostService)
     const auto key = key_of("wolng-hostd", "5");
     ASSERT_EQ(key.size(), 32U);
     ASSERT_EQ(run({bin("wolng"), "key", "set", "5", key}).exit_code, 0);
-    ASSERT_EQ(run({bin("wolng"), "target", "add", "self", "02:00:00:00:00:31", "127.0.0.1:47100", "-keyid", "5"})
-                  .exit_code,
-              0);
+    ASSERT_EQ(
+        run({bin("wolng"), "target", "add", "self", "02:00:00:00:00:31", "127.0.0.1:47100", "-keyid", "5"}).exit_code,
+        0);
 
     set_env("WOLNG_TEST_EXIT_AFTER_MS", "60000");
     auto service = start({bin("wolng-hostd"), "run"});
@@ -243,9 +243,8 @@ TEST_F(Programs, RelayChainToHostService)
     ASSERT_EQ(run({bin("wolng-relay"), "target", "grant", "02:00:00:00:00:41", "7"}).exit_code, 0);
     ASSERT_EQ(run({bin("wolng-relay"), "config", "set", "general", "listen", "47111"}).exit_code, 0);
     ASSERT_EQ(run({bin("wolng-relay"), "config", "set", "host", "mac", "02:00:00:00:00:42"}).exit_code, 0);
-    ASSERT_EQ(run({bin("wolng-relay"), "config", "set", "relay", "forward", "127.0.0.1:47110,127.0.0.1:47111"})
-                  .exit_code,
-              0);
+    ASSERT_EQ(
+        run({bin("wolng-relay"), "config", "set", "relay", "forward", "127.0.0.1:47110,127.0.0.1:47111"}).exit_code, 0);
     ASSERT_EQ(run({bin("wolng-relay"), "config", "set", "relay", "protect_mode", "include"}).exit_code, 0);
     ASSERT_EQ(run({bin("wolng-relay"), "config", "set", "relay", "protect", "02:00:00:00:00:41"}).exit_code, 0);
     ASSERT_EQ(run({bin("wolng-relay"), "config", "set", "relay", "strip_password", "yes"}).exit_code, 0);
@@ -259,9 +258,8 @@ TEST_F(Programs, RelayChainToHostService)
     auto relay = start({bin("wolng-relay"), "run", "-log-level", "debug"});
     unset_env("WOLNG_TEST_EXIT_AFTER_MS");
     pause(2000);
-    EXPECT_EQ(run({bin("wolng"), "02:00:00:00:00:41", "127.0.0.1:47111", "-keyid", "7", "-action", "shutdown"})
-                  .exit_code,
-              0);
+    EXPECT_EQ(
+        run({bin("wolng"), "02:00:00:00:00:41", "127.0.0.1:47111", "-keyid", "7", "-action", "shutdown"}).exit_code, 0);
     EXPECT_EQ(run({bin("wolng"), "02:00:00:00:00:41", "127.0.0.1:47111", "-keyid", "7"}).exit_code, 0);
     EXPECT_EQ(run({bin("wolng"), "02:00:00:00:00:41", "127.0.0.1:47111"}).exit_code, 0);
     EXPECT_EQ(run({bin("wolng"), "02:00:00:00:00:99", "127.0.0.1:47111"}).exit_code, 0);

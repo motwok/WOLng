@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-#include "platform/windows/api.hpp"
 #include "platform/platform.hpp"
+#include "platform/windows/api.hpp"
 
 #include <cstring>
 #include <mutex>

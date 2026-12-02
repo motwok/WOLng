@@ -131,12 +131,13 @@ public:
     Status watch_exit(int pid, std::function<void()> on_exit) override
     {
         const Key key{EVFILT_PROC, static_cast<uintptr_t>(pid)};
-        return add(EVFILT_PROC, static_cast<uintptr_t>(pid), NOTE_EXIT,
-                   [this, key, on_exit = std::move(on_exit)] {
-                       handlers_.erase(key);
-                       on_exit();
-                   },
-                   "kevent proc");
+        return add(
+            EVFILT_PROC, static_cast<uintptr_t>(pid), NOTE_EXIT,
+            [this, key, on_exit = std::move(on_exit)] {
+                handlers_.erase(key);
+                on_exit();
+            },
+            "kevent proc");
     }
 
     Status watch_directory(const std::string& path, std::function<void()> on_change) override
@@ -160,8 +161,8 @@ public:
     {
         for (int s : signals) {
             ::signal(s, SIG_IGN);
-            auto st = add(EVFILT_SIGNAL, static_cast<uintptr_t>(s), 0, [s, on_signal] { on_signal(s); },
-                          "kevent signal");
+            auto st =
+                add(EVFILT_SIGNAL, static_cast<uintptr_t>(s), 0, [s, on_signal] { on_signal(s); }, "kevent signal");
             if (!st) {
                 return st;
             }

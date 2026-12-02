@@ -158,9 +158,9 @@ std::unique_ptr<ServiceStore> make_service_store(ProgramKind kind, const std::st
 {
     const auto test = test_root();
     if (!test.empty()) {
-        return std::make_unique<RegistryStore>(HKEY_CURRENT_USER, test, kind,
-                                               std::vector<std::wstring>{administrators_sid(), system_sid(),
-                                                                         current_user_sid()});
+        return std::make_unique<RegistryStore>(
+            HKEY_CURRENT_USER, test, kind,
+            std::vector<std::wstring>{administrators_sid(), system_sid(), current_user_sid()});
     }
     return std::make_unique<RegistryStore>(HKEY_LOCAL_MACHINE, L"SOFTWARE\\WOLng", kind,
                                            std::vector<std::wstring>{administrators_sid(), system_sid()});
@@ -194,7 +194,9 @@ int run_service(ProgramKind kind, const std::function<int(ServiceHost&)>& body)
     SERVICE_TABLE_ENTRYW table[] = {{name.data(), service_entry}, {nullptr, nullptr}};
     if (!win_api().StartServiceCtrlDispatcherW(table)) {
         const DWORD error = GetLastError();
-        std::cerr << render(make_translator().get(), "err_service_console", {win_error_text(error)}) << '\n';
+        std::cerr << render(make_translator().get(), "err_service_console",
+                            {std::to_string(error) + ": " + win_error_text(error)})
+                  << '\n';
         return 1;
     }
     return s.exit_code;
@@ -267,7 +269,7 @@ Expected<std::string> read_private_file(const std::string& path)
     auto& api = win_api();
     const auto wide = to_wide(path);
     const HANDLE file = api.CreateFileW(wide.c_str(), GENERIC_READ | READ_CONTROL, FILE_SHARE_READ, nullptr,
-                                       OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+                                        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) {
         const DWORD error = GetLastError();
         if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) {
@@ -294,7 +296,8 @@ Expected<std::string> read_private_file(const std::string& path)
     secure_zero(buffer, sizeof buffer);
     CloseHandle(file);
     if (!trusted) {
-        return make_error("err_insecure_file", {path, "icacls \"" + path + "\" /inheritance:r /grant:r \"%USERNAME%:F\""});
+        return make_error("err_insecure_file",
+                          {path, "icacls \"" + path + "\" /inheritance:r /grant:r \"%USERNAME%:F\""});
     }
     return text;
 }
@@ -313,8 +316,8 @@ Status write_private_file(const std::string& path, const std::string& content)
     }
     SECURITY_ATTRIBUTES sa{sizeof sa, sd, FALSE};
     const auto tmp = to_wide(path + ".tmp");
-    const HANDLE file = api.CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL,
-                                       nullptr);
+    const HANDLE file =
+        api.CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     LocalFree(sd);
     if (file == INVALID_HANDLE_VALUE) {
         return make_error("err_file", {"create", path, win_error_text(GetLastError())});
@@ -324,7 +327,8 @@ Status write_private_file(const std::string& path, const std::string& content)
                     written == content.size() && api.FlushFileBuffers(file);
     const DWORD error = GetLastError();
     CloseHandle(file);
-    if (!ok || !api.MoveFileExW(tmp.c_str(), to_wide(path).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    if (!ok ||
+        !api.MoveFileExW(tmp.c_str(), to_wide(path).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
         DeleteFileW(tmp.c_str());
         return make_error("err_file", {"write", path, win_error_text(ok ? GetLastError() : error)});
     }

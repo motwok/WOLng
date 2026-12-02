@@ -512,12 +512,13 @@ void Receiver::execute_host(Action action, const Datagram& d, Event event)
         delay = overrides != nullptr && overrides->shutdown_delay ? *overrides->shutdown_delay
                                                                   : config_.host_shutdown_delay;
     } else if (action == Action::restart) {
-        delay = overrides != nullptr && overrides->restart_delay ? *overrides->restart_delay
-                                                                 : config_.host_restart_delay;
+        delay =
+            overrides != nullptr && overrides->restart_delay ? *overrides->restart_delay : config_.host_restart_delay;
     }
     const auto os_action = action == Action::restart ? Action::restart : Action::shutdown;
-    const auto message = render(deps_.translator, os_action == Action::restart ? "msg_host_restart" : "msg_host_shutdown",
-                                {format_ip(d.source)});
+    const auto message =
+        render(deps_.translator, os_action == Action::restart ? "msg_host_restart" : "msg_host_shutdown",
+               {format_ip(d.source)});
     const auto due = deps_.clock->unix_time() + delay;
     deps_.host->schedule(os_action, delay, message, [&log, failed, event, delay, due](Status st) mutable {
         if (!st) {

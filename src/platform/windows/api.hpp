@@ -40,6 +40,7 @@ struct WinApi {
     decltype(&::WSAIoctl) WSAIoctl = &::WSAIoctl;
     decltype(&::sendto) sendto = &::sendto;
     decltype(&::GetAddrInfoW) GetAddrInfoW = &::GetAddrInfoW;
+    decltype(&::FreeAddrInfoW) FreeAddrInfoW = &::FreeAddrInfoW;
     decltype(&::GetAdaptersAddresses) GetAdaptersAddresses = &::GetAdaptersAddresses;
     decltype(&::NotifyIpInterfaceChange) NotifyIpInterfaceChange = &::NotifyIpInterfaceChange;
     decltype(&::NotifyUnicastIpAddressChange) NotifyUnicastIpAddressChange = &::NotifyUnicastIpAddressChange;

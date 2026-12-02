@@ -10,22 +10,17 @@ namespace wolng {
 
 // Function pointer type without noexcept, so tests can assign lambdas (C libraries declare
 // their functions noexcept in C++).
-template <class F>
-struct plain_function;
-template <class R, class... A>
-struct plain_function<R(A...)> {
+template <class F> struct plain_function;
+template <class R, class... A> struct plain_function<R(A...)> {
     using type = R (*)(A...);
 };
-template <class R, class... A>
-struct plain_function<R(A...) noexcept> {
+template <class R, class... A> struct plain_function<R(A...) noexcept> {
     using type = R (*)(A...);
 };
-template <class R, class... A>
-struct plain_function<R(A..., ...)> {
+template <class R, class... A> struct plain_function<R(A..., ...)> {
     using type = R (*)(A..., ...);
 };
-template <class R, class... A>
-struct plain_function<R(A..., ...) noexcept> {
+template <class R, class... A> struct plain_function<R(A..., ...) noexcept> {
     using type = R (*)(A..., ...);
 };
 

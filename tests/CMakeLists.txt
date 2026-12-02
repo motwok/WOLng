@@ -20,7 +20,8 @@ set(WOLNG_UNIT_TESTS
   unit/test_sender.cpp
   unit/test_service_cli.cpp
   unit/test_text.cpp
-  unit/test_verify.cpp)
+  unit/test_verify.cpp
+  unit/test_windows.cpp)
 
 add_executable(wolng_tests ${WOLNG_UNIT_TESTS})
 # Whole archives: every source file is in the test binary, so unused code shows up as uncovered.

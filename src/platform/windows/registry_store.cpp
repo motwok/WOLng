@@ -39,8 +39,8 @@ LSTATUS open_key(HKEY root, const std::wstring& path, REGSAM access, RegKey& out
 LSTATUS create_key(HKEY root, const std::wstring& path, RegKey& out)
 {
     HKEY key = nullptr;
-    const LSTATUS rc = win_api().RegCreateKeyExW(root, path.c_str(), 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, &key,
-                                                 nullptr);
+    const LSTATUS rc =
+        win_api().RegCreateKeyExW(root, path.c_str(), 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, &key, nullptr);
     if (rc == ERROR_SUCCESS) {
         out = RegKey(key);
     }
@@ -296,8 +296,8 @@ Status RegistryStore::check_trust()
     PACL dacl = nullptr;
     PSECURITY_DESCRIPTOR sd = nullptr;
     rc = static_cast<LSTATUS>(win_api().GetSecurityInfo(key.get(), SE_REGISTRY_KEY,
-                                                        OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
-                                                        &owner, nullptr, &dacl, nullptr, &sd));
+                                                        OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner,
+                                                        nullptr, &dacl, nullptr, &sd));
     if (rc != ERROR_SUCCESS) {
         return reg_error("GetSecurityInfo", location(base_), rc);
     }
@@ -353,8 +353,8 @@ Expected<IniParse> RegistryStore::read_config()
 Status RegistryStore::set_config(const SectionInfo& section, const std::string& arg, const KeyInfo& key,
                                  const std::vector<std::string>& values)
 {
-    std::wstring path = service_path() + L"\\Config\\" + std::wstring(section.registry_name.begin(),
-                                                                      section.registry_name.end());
+    std::wstring path =
+        service_path() + L"\\Config\\" + std::wstring(section.registry_name.begin(), section.registry_name.end());
     if (!arg.empty()) {
         const auto mac = parse_mac(arg);
         path += L"\\" + to_wide(mac ? format_mac_dashes(*mac) : arg);
@@ -516,8 +516,7 @@ Status RegistryStore::write_keys(const KeyMap& keys)
 void RegistryStore::rearm()
 {
     win_api().RegNotifyChangeKeyValue(watch_key_.get(), TRUE,
-                                      REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET |
-                                          REG_NOTIFY_THREAD_AGNOSTIC,
+                                      REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_THREAD_AGNOSTIC,
                                       watch_event_, TRUE);
 }
 

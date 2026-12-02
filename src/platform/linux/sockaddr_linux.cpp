@@ -27,8 +27,7 @@ void read_packet_info(const cmsghdr& c, Datagram& d)
 
 int bind_to_interface(int fd, Family, const std::string& iface)
 {
-    return posix_api().setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, iface.c_str(),
-                                  static_cast<socklen_t>(iface.size()));
+    return posix_api().setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, iface.c_str(), static_cast<socklen_t>(iface.size()));
 }
 
 } // namespace wolng

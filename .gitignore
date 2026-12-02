@@ -18,3 +18,4 @@ coverage*.xml
 .vscode/
 *.user
 .DS_Store
+LastCoverageResults.log
