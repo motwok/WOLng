@@ -59,3 +59,12 @@ TEST(Text, HexByte)
     EXPECT_EQ(hex_byte(0x0F), "0F");
     EXPECT_EQ(hex_byte(0xA0), "A0");
 }
+
+TEST(Text, FormatUtc)
+{
+    EXPECT_EQ(format_utc(0), "1970-01-01T00:00:00Z");
+    EXPECT_EQ(format_utc(951782400), "2000-02-29T00:00:00Z");
+    EXPECT_EQ(format_utc(1796216523), "2026-12-02T13:02:03Z");
+    EXPECT_EQ(format_utc(-1), "1969-12-31T23:59:59Z");
+    EXPECT_EQ(format_utc(-62135596800), "0001-01-01T00:00:00Z");
+}

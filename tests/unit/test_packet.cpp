@@ -51,6 +51,13 @@ TEST(Packet, Rejects)
     EXPECT_EQ(parse_packet(build_packet(Packet{Mac{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}, std::nullopt})).reason,
               "bad_mac");
 
-    EXPECT_EQ(parse_packet(build_packet(Packet{mac, Password{0, 1}})).reason, "bad_keyid");
+    const auto bad_keyid = parse_packet(build_packet(Packet{mac, Password{0, 1}}));
+    EXPECT_EQ(bad_keyid.reason, "bad_keyid");
+    ASSERT_TRUE(bad_keyid.packet);
+    EXPECT_EQ(bad_keyid.packet->mac, mac);
+    EXPECT_FALSE(bad_keyid.packet->password);
+    EXPECT_FALSE(bad_keyid.valid());
     EXPECT_EQ(parse_packet(build_packet(Packet{mac, Password{1, 1000000}})).reason, "bad_code");
+    EXPECT_TRUE(parse_packet(plain).valid());
+    EXPECT_FALSE(parse_packet(bad_sync).valid());
 }

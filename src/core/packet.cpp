@@ -31,10 +31,10 @@ PacketParse parse_packet(std::span<const std::uint8_t> payload)
         pw.keyid = (std::uint32_t{p[0]} << 16) | (std::uint32_t{p[1]} << 8) | p[2];
         pw.code = (std::uint32_t{p[3]} << 16) | (std::uint32_t{p[4]} << 8) | p[5];
         if (pw.keyid == 0) {
-            return {std::nullopt, "bad_keyid"};
+            return {packet, "bad_keyid"};
         }
         if (pw.code >= code_modulus) {
-            return {std::nullopt, "bad_code"};
+            return {packet, "bad_code"};
         }
         packet.password = pw;
     }

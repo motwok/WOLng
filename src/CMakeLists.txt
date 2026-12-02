@@ -38,8 +38,46 @@ elseif(APPLE)
 else()
   find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto)
   add_library(wolng_platform STATIC
+    platform/common.cpp
+    platform/host_hooks.cpp
+    platform/posix/api.cpp
+    platform/posix/console_posix.cpp
+    platform/posix/file_store.cpp
+    platform/posix/host_posix.cpp
+    platform/posix/misc_posix.cpp
+    platform/posix/process_posix.cpp
+    platform/posix/udp_posix.cpp
     platform/linux/api.cpp
-    platform/linux/crypto_linux.cpp)
+    platform/linux/crypto_linux.cpp
+    platform/linux/loop_linux.cpp
+    platform/linux/netmon_linux.cpp
+    platform/linux/sockaddr_linux.cpp
+    platform/linux/system_linux.cpp)
   target_link_libraries(wolng_platform PUBLIC wolng_core OpenSSL::Crypto)
 endif()
 wolng_target_settings(wolng_platform)
+
+add_library(wolng_service STATIC
+  service/cli.cpp
+  service/daemon.cpp
+  service/receiver.cpp)
+target_link_libraries(wolng_service PUBLIC wolng_platform)
+wolng_target_settings(wolng_service)
+
+add_library(wolng_sender STATIC
+  sender/main_sender.cpp
+  sender/sender.cpp)
+target_link_libraries(wolng_sender PUBLIC wolng_service)
+wolng_target_settings(wolng_sender)
+
+function(wolng_program name library)
+  add_executable(${name} apps/${name}/main.cpp)
+  target_link_libraries(${name} PRIVATE ${library})
+  wolng_target_settings(${name})
+  if(NOT WIN32 AND NOT APPLE AND NOT WOLNG_COVERAGE)
+    target_link_options(${name} PRIVATE -static-libstdc++ -static-libgcc)
+  endif()
+endfunction()
+
+wolng_program(wolng wolng_sender)
+wolng_program(wolng-hostd wolng_service)

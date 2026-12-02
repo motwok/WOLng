@@ -64,3 +64,84 @@ msgstr "{1}: unbekannter Schlüssel {2}"
 
 msgid "err_store_missing_secret"
 msgstr "{1}: secret fehlt"
+
+msgid "err_system"
+msgstr "{1} fehlgeschlagen: {2}"
+
+msgid "err_socket"
+msgstr "{1} für Port {2} ({3}) fehlgeschlagen: {4}"
+
+msgid "err_send"
+msgstr "Senden an {1} Port {2} fehlgeschlagen: {3}"
+
+msgid "err_send_socket"
+msgstr "Kein Sende-Socket für Schnittstelle {1}: {2}"
+
+msgid "err_resolve"
+msgstr "{1} lässt sich nicht auflösen: {2}"
+
+msgid "err_file"
+msgstr "{1} {2} fehlgeschlagen: {3}"
+
+msgid "err_not_trusted"
+msgstr "{1} muss dem Administrator (root) gehören und darf für andere nicht schreibbar sein (Schlüssel und Freigaben: nicht lesbar)."
+
+msgid "err_process_start"
+msgstr "{1} lässt sich nicht starten: {2}"
+
+msgid "err_process_timeout"
+msgstr "{1} ist nicht rechtzeitig fertig geworden."
+
+msgid "err_process_exit"
+msgstr "{1} endete mit Exit-Code {2}: {3}"
+
+msgid "err_no_socket"
+msgstr "Es konnte kein Empfangs-Socket geöffnet werden."
+
+msgid "err_usage"
+msgstr "Ungültige Kommandozeile. Siehe \"{1} help\"."
+
+msgid "err_not_admin"
+msgstr "Dieser Befehl braucht Administrator- bzw. root-Rechte."
+
+msgid "err_bad_setting"
+msgstr "Unbekannte Einstellung [{1}] {2}."
+
+msgid "err_key_exists"
+msgstr "Schlüssel {1} gibt es schon. Mit -force wird er ersetzt."
+
+msgid "err_key_missing"
+msgstr "Schlüssel {1} gibt es nicht."
+
+msgid "err_key_in_use"
+msgstr "Schlüssel {1} ist noch freigegeben für: {2}. Mit -force wird er trotzdem gelöscht."
+
+msgid "err_bad_target"
+msgstr "Unbekanntes Ziel: {1}"
+
+msgid "err_target_not_stored"
+msgstr "Für {1} sind keine Freigaben gespeichert."
+
+msgid "err_insecure_file"
+msgstr "{1} kann von anderen Benutzern gelesen oder geändert werden. Abhilfe: {2}"
+
+msgid "err_action_needs_key"
+msgstr "Die Aktion {1} braucht einen Schlüssel."
+
+msgid "warn_key_visible"
+msgstr "Warnung: Ein Schlüssel auf der Kommandozeile ist in der Prozessliste und im Shell-Verlauf sichtbar."
+
+msgid "msg_wait_ambiguous"
+msgstr "Der Code dieses Zeitschritts passt auch zu einer anderen Aktion; warte auf den nächsten Zeitschritt."
+
+msgid "msg_host_shutdown"
+msgstr "WOLng: Herunterfahren angefordert von {1}"
+
+msgid "msg_host_restart"
+msgstr "WOLng: Neustart angefordert von {1}"
+
+msgid "help_service"
+msgstr "Aufruf: {1} <Befehl>\n\n  run [-config <Datei>] [-log-level debug|info|warn|error]\n                      im Vordergrund ausführen (Strg+C beendet)\n  service             vom Dienstverwalter gestartet\n  config check        Konfiguration, Freigaben und Schlüssel prüfen\n  config show         wirksame Konfiguration anzeigen\n  config set <Abschnitt> <Schlüssel> <Wert>\n  key generate <Key-ID> [-comment <Text>] [-force]\n  key set <Key-ID> <Base32>|- [-comment <Text>]\n  key show <Key-ID>\n  key delete <Key-ID> [-force]\n  key list\n  target grant <Ziel> <Key-ID>...\n  target revoke <Ziel> <Key-ID>...\n  target start-without-totp <Ziel> yes|no\n  target remove <Ziel>\n  target list\n  version\n  help"
+
+msgid "help_sender"
+msgstr "Aufruf: wolng <Name|MAC> [<Adresse>[:<Port>]] [-action start|shutdown|shutdown-now|stop|reset|restart]\n              [-config <Datei>] [-keyid <Key-ID>] [-key <Base32>|-] [-code <6 Ziffern>] [-port <Port>]\n       wolng key generate|set|show|delete|list ...\n       wolng target add <Name> <MAC> [<Adresse>[:<Port>]] [-keyid <Key-ID>]\n       wolng target remove <Name>\n       wolng target list\n       wolng version\n       wolng help"

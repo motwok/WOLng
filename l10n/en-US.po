@@ -64,3 +64,84 @@ msgstr "{1}: unknown key {2}"
 
 msgid "err_store_missing_secret"
 msgstr "{1}: secret is missing"
+
+msgid "err_system"
+msgstr "{1} failed: {2}"
+
+msgid "err_socket"
+msgstr "{1} for port {2} ({3}) failed: {4}"
+
+msgid "err_send"
+msgstr "Sending to {1} port {2} failed: {3}"
+
+msgid "err_send_socket"
+msgstr "No send socket for interface {1}: {2}"
+
+msgid "err_resolve"
+msgstr "Cannot resolve {1}: {2}"
+
+msgid "err_file"
+msgstr "{1} {2} failed: {3}"
+
+msgid "err_not_trusted"
+msgstr "{1} must belong to the administrator (root) and must not be writable (keys and grants: not readable) by others."
+
+msgid "err_process_start"
+msgstr "Cannot start {1}: {2}"
+
+msgid "err_process_timeout"
+msgstr "{1} did not finish in time."
+
+msgid "err_process_exit"
+msgstr "{1} ended with exit code {2}: {3}"
+
+msgid "err_no_socket"
+msgstr "No listening socket could be opened."
+
+msgid "err_usage"
+msgstr "Invalid command line. See \"{1} help\"."
+
+msgid "err_not_admin"
+msgstr "This command needs administrator (root) rights."
+
+msgid "err_bad_setting"
+msgstr "Unknown setting [{1}] {2}."
+
+msgid "err_key_exists"
+msgstr "Key {1} already exists. Use -force to replace it."
+
+msgid "err_key_missing"
+msgstr "Key {1} does not exist."
+
+msgid "err_key_in_use"
+msgstr "Key {1} is still granted on: {2}. Use -force to delete it anyway."
+
+msgid "err_bad_target"
+msgstr "Unknown target: {1}"
+
+msgid "err_target_not_stored"
+msgstr "No grants are stored for {1}."
+
+msgid "err_insecure_file"
+msgstr "{1} may be read or changed by other users. Fix it with: {2}"
+
+msgid "err_action_needs_key"
+msgstr "The action {1} needs a key."
+
+msgid "warn_key_visible"
+msgstr "Warning: a key on the command line is visible in the process list and the shell history."
+
+msgid "msg_wait_ambiguous"
+msgstr "The code of this time step also fits another action; waiting for the next time step."
+
+msgid "msg_host_shutdown"
+msgstr "WOLng: shutdown requested by {1}"
+
+msgid "msg_host_restart"
+msgstr "WOLng: restart requested by {1}"
+
+msgid "help_service"
+msgstr "Usage: {1} <command>\n\n  run [-config <file>] [-log-level debug|info|warn|error]\n                      run in the foreground (Ctrl+C stops)\n  service             started by the service manager\n  config check        check configuration, grants and keys\n  config show         show the effective configuration\n  config set <section> <key> <value>\n  key generate <key-id> [-comment <text>] [-force]\n  key set <key-id> <base32>|- [-comment <text>]\n  key show <key-id>\n  key delete <key-id> [-force]\n  key list\n  target grant <target> <key-id>...\n  target revoke <target> <key-id>...\n  target start-without-totp <target> yes|no\n  target remove <target>\n  target list\n  version\n  help"
+
+msgid "help_sender"
+msgstr "Usage: wolng <name|MAC> [<address>[:<port>]] [-action start|shutdown|shutdown-now|stop|reset|restart]\n             [-config <file>] [-keyid <key-id>] [-key <base32>|-] [-code <6 digits>] [-port <port>]\n       wolng key generate|set|show|delete|list ...\n       wolng target add <name> <MAC> [<address>[:<port>]] [-keyid <key-id>]\n       wolng target remove <name>\n       wolng target list\n       wolng version\n       wolng help"

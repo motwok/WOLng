@@ -25,4 +25,7 @@ std::optional<bool> parse_bool(std::string_view s);
 
 std::string hex_byte(std::uint8_t b);
 
+// ISO 8601 in UTC, e.g. 2026-12-02T10:00:00Z.
+std::string format_utc(std::int64_t unix_time);
+
 } // namespace wolng

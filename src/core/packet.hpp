@@ -31,9 +31,13 @@ struct Packet {
     bool operator==(const Packet&) const = default;
 };
 
+// packet is set once PKT-1/PKT-2 hold; reason is set for any violation. With a bad password (PKT-3)
+// both are set and packet has no password: such a packet is still forwarded unchecked (RL-6).
 struct PacketParse {
     std::optional<Packet> packet;
-    std::string_view reason; // set when packet is empty (PKT-1 .. PKT-3)
+    std::string_view reason;
+
+    bool valid() const { return packet.has_value() && reason.empty(); }
 };
 
 PacketParse parse_packet(std::span<const std::uint8_t> payload);
