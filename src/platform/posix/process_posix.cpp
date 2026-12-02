@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#include "platform/posix/process_posix.hpp"
 #include "platform/posix/api.hpp"
 #include "platform/posix/loop.hpp"
 
+#include "core/text.hpp"
+
 #include <cerrno>
+#include <cstdlib>
+#include <cstring>
 #include <memory>
 
 extern char** environ;
@@ -17,7 +22,6 @@ struct Child {
     int pid = -1;
     int out = -1;
     int err = -1;
-    bool exited = false;
     ProcessResult result;
     EventLoop::TimerId timeout_timer = 0;
     EventLoop::TimerId kill_timer = 0;
@@ -37,6 +41,21 @@ void drain(int fd, std::string& into)
     }
 }
 
+void close_all(std::initializer_list<int> fds)
+{
+    for (int fd : fds) {
+        if (fd >= 0) {
+            posix_api().close(fd);
+        }
+    }
+}
+
+#if defined(__APPLE__)
+using group_id = int;
+#else
+using group_id = gid_t;
+#endif
+
 class PosixProcessRunner final : public ProcessRunner {
 public:
     explicit PosixProcessRunner(PosixLoop& loop) : loop_(loop) {}
@@ -44,47 +63,43 @@ public:
     void run(const std::vector<std::string>& argv, std::chrono::seconds timeout,
              std::function<void(ProcessResult)> done) override
     {
+        start({}, argv, timeout, std::move(done));
+    }
+
+    void run_as(const std::string& user, const std::vector<std::string>& argv, std::chrono::seconds timeout,
+                std::function<void(ProcessResult)> done) override
+    {
+        start(user, argv, timeout, std::move(done));
+    }
+
+private:
+    void start(const std::string& user, const std::vector<std::string>& argv, std::chrono::seconds timeout,
+               std::function<void(ProcessResult)> done)
+    {
         auto& api = posix_api();
         int out[2] = {-1, -1};
         int err[2] = {-1, -1};
         if (api.pipe(out) != 0 || api.pipe(err) != 0) {
             const int error = errno;
             close_all({out[0], out[1], err[0], err[1]});
-            fail(argv, error, std::move(done));
+            fail(make_error("err_process_start", {argv[0], errno_text(error)}), std::move(done));
             return;
+        }
+        for (int fd : {out[0], out[1], err[0], err[1]}) {
+            api.fcntl(fd, F_SETFD, FD_CLOEXEC);
         }
         for (int fd : {out[0], err[0]}) {
-            api.fcntl(fd, F_SETFD, FD_CLOEXEC);
             api.fcntl(fd, F_SETFL, O_NONBLOCK);
         }
-        posix_spawn_file_actions_t actions;
-        posix_spawn_file_actions_init(&actions);
-        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
-        posix_spawn_file_actions_adddup2(&actions, out[1], 1);
-        posix_spawn_file_actions_adddup2(&actions, err[1], 2);
-        posix_spawn_file_actions_addclose(&actions, out[1]);
-        posix_spawn_file_actions_addclose(&actions, err[1]);
-        posix_spawn_file_actions_addclose(&actions, out[0]);
-        posix_spawn_file_actions_addclose(&actions, err[0]);
-
-        std::vector<char*> args;
-        for (const auto& a : argv) {
-            args.push_back(const_cast<char*>(a.c_str()));
-        }
-        args.push_back(nullptr);
-        pid_t pid = -1;
-        const auto spawn = argv[0].find('/') == std::string::npos ? api.posix_spawnp : api.posix_spawn;
-        const int rc = spawn(&pid, argv[0].c_str(), &actions, nullptr, args.data(), environ);
-        posix_spawn_file_actions_destroy(&actions);
+        auto pid = user.empty() ? spawn(argv, out[1], err[1]) : fork_as(user, argv, out[1], err[1]);
         close_all({out[1], err[1]});
-        if (rc != 0) {
+        if (!pid) {
             close_all({out[0], err[0]});
-            fail(argv, rc, std::move(done));
+            fail(pid.error(), std::move(done));
             return;
         }
-
         auto child = std::make_shared<Child>();
-        child->pid = pid;
+        child->pid = *pid;
         child->out = out[0];
         child->err = err[0];
         child->done = std::move(done);
@@ -100,27 +115,84 @@ public:
                 posix_api().kill(child->pid, SIGKILL);
             });
         });
-        const auto st = loop_.watch_exit(pid, [this, child] { finish(child); });
+        const auto st = loop_.watch_exit(child->pid, [this, child] { finish(child); });
         if (!st) {
             // Without an exit notification the child is reaped by waiting here.
             finish(child);
         }
     }
 
-private:
-    static void close_all(std::initializer_list<int> fds)
+    static Expected<int> spawn(const std::vector<std::string>& argv, int out, int err)
     {
-        for (int fd : fds) {
-            if (fd >= 0) {
-                posix_api().close(fd);
-            }
+        auto& api = posix_api();
+        posix_spawn_file_actions_t actions;
+        posix_spawn_file_actions_init(&actions);
+        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
+        posix_spawn_file_actions_adddup2(&actions, out, 1);
+        posix_spawn_file_actions_adddup2(&actions, err, 2);
+        std::vector<char*> args;
+        for (const auto& a : argv) {
+            args.push_back(const_cast<char*>(a.c_str()));
         }
+        args.push_back(nullptr);
+        pid_t pid = -1;
+        const auto fn = argv[0].find('/') == std::string::npos ? api.posix_spawnp : api.posix_spawn;
+        const int rc = fn(&pid, argv[0].c_str(), &actions, nullptr, args.data(), environ);
+        posix_spawn_file_actions_destroy(&actions);
+        if (rc != 0) {
+            return make_error("err_process_start", {argv[0], errno_text(rc)});
+        }
+        return static_cast<int>(pid);
     }
 
-    void fail(const std::vector<std::string>& argv, int error, std::function<void(ProcessResult)> done)
+    // fork/execve with a user switch (BM-5); everything the child needs is prepared before the fork.
+    static Expected<int> fork_as(const std::string& user, const std::vector<std::string>& argv, int out, int err)
+    {
+        auto& api = posix_api();
+        auto planned = child_plan(user, argv);
+        if (!planned) {
+            return planned.error();
+        }
+        auto& plan = *planned;
+        int report[2] = {-1, -1};
+        plan->null_fd = api.open("/dev/null", O_RDONLY | O_CLOEXEC);
+        if (plan->null_fd < 0 || api.pipe(report) != 0) {
+            const int error = errno;
+            close_all({plan->null_fd, report[0], report[1]});
+            return make_error("err_process_start", {argv[0], errno_text(error)});
+        }
+        api.fcntl(report[0], F_SETFD, FD_CLOEXEC);
+        api.fcntl(report[1], F_SETFD, FD_CLOEXEC);
+        plan->out_fd = out;
+        plan->err_fd = err;
+        plan->report_fd = report[1];
+        const pid_t pid = api.fork();
+        if (pid == 0) {
+            exec_child(*plan);
+        }
+        const int fork_error = errno;
+        close_all({plan->null_fd, report[1]});
+        if (pid < 0) {
+            close_all({report[0]});
+            return make_error("err_process_start", {argv[0], errno_text(fork_error)});
+        }
+        int child_error = 0;
+        ssize_t n = 0;
+        while ((n = api.read(report[0], &child_error, sizeof child_error)) < 0 && errno == EINTR) {
+        }
+        close_all({report[0]});
+        if (n == static_cast<ssize_t>(sizeof child_error)) {
+            int status = 0;
+            api.waitpid(pid, &status, 0);
+            return make_error("err_process_start", {argv[0], errno_text(child_error)});
+        }
+        return static_cast<int>(pid);
+    }
+
+    void fail(Error error, std::function<void(ProcessResult)> done)
     {
         ProcessResult r;
-        r.start_error = make_error("err_process_start", {argv[0], errno_text(error)});
+        r.start_error = std::move(error);
         loop_.post([r = std::move(r), done = std::move(done)] { done(r); });
     }
 
@@ -145,6 +217,74 @@ private:
 };
 
 } // namespace
+
+Expected<std::unique_ptr<ChildPlan>> child_plan(const std::string& user, const std::vector<std::string>& argv)
+{
+    auto& api = posix_api();
+    auto plan = std::make_unique<ChildPlan>();
+    passwd pw{};
+    passwd* found = nullptr;
+    std::vector<char> buffer(16384);
+    const int rc = api.getpwnam_r(user.c_str(), &pw, buffer.data(), buffer.size(), &found);
+    if (rc != 0 || found == nullptr) {
+        return make_error("err_unknown_user", {user});
+    }
+    plan->uid = pw.pw_uid;
+    plan->gid = pw.pw_gid;
+    std::vector<group_id> groups(1024);
+    int count = static_cast<int>(groups.size());
+    if (api.getgrouplist(user.c_str(), static_cast<group_id>(pw.pw_gid), groups.data(), &count) < 0) {
+        return make_error("err_unknown_user", {user});
+    }
+    for (int i = 0; i < count; ++i) {
+        plan->groups.push_back(static_cast<gid_t>(groups[static_cast<std::size_t>(i)]));
+    }
+    plan->path = argv[0];
+    if (argv[0].find('/') == std::string::npos) {
+        const char* path = std::getenv("PATH");
+        plan->path.clear();
+        for (const auto& dir : split(path != nullptr ? path : "/usr/bin:/bin", ':')) {
+            const auto candidate = (dir.empty() ? std::string(".") : dir) + "/" + argv[0];
+            if (api.access(candidate.c_str(), X_OK) == 0) {
+                plan->path = candidate;
+                break;
+            }
+        }
+        if (plan->path.empty()) {
+            return make_error("err_process_start", {argv[0], errno_text(ENOENT)});
+        }
+    }
+    plan->args = argv;
+    for (char** e = environ; *e != nullptr; ++e) {
+        if (std::strncmp(*e, "HOME=", 5) != 0) {
+            plan->env.emplace_back(*e);
+        }
+    }
+    plan->env.push_back(std::string("HOME=") + pw.pw_dir);
+    for (auto& a : plan->args) {
+        plan->arg_ptrs.push_back(a.data());
+    }
+    plan->arg_ptrs.push_back(nullptr);
+    for (auto& e : plan->env) {
+        plan->env_ptrs.push_back(e.data());
+    }
+    plan->env_ptrs.push_back(nullptr);
+    return plan;
+}
+
+void exec_child(const ChildPlan& p)
+{
+    // Only async-signal-safe calls between fork and exec.
+    auto& api = posix_api();
+    if (api.dup2(p.null_fd, 0) >= 0 && api.dup2(p.out_fd, 1) >= 0 && api.dup2(p.err_fd, 2) >= 0 &&
+        api.setgroups(static_cast<int>(p.groups.size()), p.groups.data()) == 0 && api.setgid(p.gid) == 0 &&
+        api.setuid(p.uid) == 0) {
+        api.execve(p.path.c_str(), p.arg_ptrs.data(), p.env_ptrs.data());
+    }
+    const int error = errno;
+    (void)!api.write(p.report_fd, &error, sizeof error);
+    api._exit(127);
+}
 
 std::unique_ptr<ProcessRunner> make_process_runner(EventLoop& loop)
 {

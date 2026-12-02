@@ -86,6 +86,7 @@ public:
     EventLoop& loop() override { return loop_; }
     const std::vector<NetInterface>& interfaces() const override { return nics; }
     const ServiceConfig& config() const override { return config_; }
+    const std::set<Mac>& host_macs() const override { return host_macs_; }
 
     std::vector<std::string> checked;
     bool reject = false;
@@ -96,6 +97,7 @@ private:
     Logger& log_;
     EventLoop& loop_;
     ServiceConfig config_;
+    std::set<Mac> host_macs_;
 };
 
 struct RelayTest : ::testing::Test {
@@ -123,7 +125,7 @@ struct RelayTest : ::testing::Test {
         const auto parsed = parse_ini(text, "c");
         const auto loaded = load_config(parsed.document, ProgramKind::relay);
         EXPECT_TRUE(loaded.errors.empty());
-        relay->configure(loaded.config);
+        relay->configure(loaded.config, context);
     }
 
     void handle(std::vector<std::uint8_t> payload, IpAddress src = ipv4(10, 0, 0, 1), std::uint16_t port = 4000)

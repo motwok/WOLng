@@ -258,3 +258,51 @@ TEST(CliHelpers, OtpauthUri)
     EXPECT_EQ(otpauth_uri("a.b_c", 3, "X"),
               "otpauth://totp/WOLng:a.b_c-3?secret=X&issuer=WOLng&algorithm=SHA1&digits=6&period=30");
 }
+
+TEST_F(Cli, Machines)
+{
+    setup(ProgramKind::vmd);
+    EXPECT_EQ(run({"machine", "list"}), 2); // no machines in this program
+    int listings = 0;
+    std::uint32_t ttl = 0;
+    env.list_machines = [&](const ServiceConfig& c) {
+        ++listings;
+        ttl = c.cache_ttl;
+        return std::vector<MachineListing>{
+            {"libvirt",
+             std::nullopt,
+             {{Machine{"0f1e", "web", {Mac{2, 0, 0, 0, 0, 7}}}, "running"}, {Machine{"aa", "db", {}}, "shutoff"}}},
+            {"docker", std::nullopt, {{Machine{"web", "web", {Mac{2, 0, 0, 0, 0, 8}}}, "exited"}}},
+            {"compose", make_error("err_docker_connect", {"/s", "gone"}), {}}};
+    };
+    store.config = "[machines]\ncache_ttl = 3\n";
+    EXPECT_EQ(run({"machine", "list"}), 0);
+    EXPECT_EQ(ttl, 3U);
+    EXPECT_EQ(out.str(), "libvirt\tok\ndocker\tok\ncompose\tunavailable\tDocker at /s: gone\n"
+                         "libvirt:0f1e\tweb\t02:00:00:00:00:07\trunning\nlibvirt:aa\tdb\t-\tshutoff\n"
+                         "docker:web\tweb\t02:00:00:00:00:08\texited\n");
+    EXPECT_EQ(run({"machine", "frob"}), 2);
+    EXPECT_EQ(run({"machine", "list", "x"}), 2);
+
+    store.keys = "[key 1]\nsecret = MFRGGZDFMZTWQ2LK\n";
+    listings = 0;
+    EXPECT_EQ(run({"target", "grant", "web", "1"}), 1);
+    EXPECT_NE(err.str().find("libvirt:0f1e, docker:web"), std::string::npos);
+    EXPECT_EQ(run({"target", "grant", "docker:web", "1"}), 0);
+    EXPECT_EQ(run({"target", "grant", "libvirt:WEB", "1"}), 1);
+    EXPECT_EQ(run({"target", "grant", "0F1E", "1"}), 0);
+    EXPECT_EQ(run({"target", "grant", "02-00-00-00-00-08", "1"}), 0);
+    EXPECT_EQ(run({"target", "grant", "db", "1"}), 0);
+    EXPECT_EQ(run({"target", "grant", "nothing", "1"}), 1);
+    EXPECT_EQ(run({"target", "grant", "host", "1"}), 0);
+    store.targets += "[target compose:gone]\nkeyids = 1\n";
+    EXPECT_EQ(run({"target", "list"}), 0);
+    EXPECT_EQ(out.str(), "compose:gone\t-\t-\t1\tno\tmissing\n"
+                         "docker:web\tweb\t02:00:00:00:00:08\t1\tno\tok\n"
+                         "host\tmy host\t02:00:00:00:00:01\t1\tno\tok\n"
+                         "libvirt:0f1e\tweb\t02:00:00:00:00:07\t1\tno\tok\n"
+                         "libvirt:aa\tdb\t-\t1\tno\tok\n");
+    EXPECT_EQ(listings, 8); // once per command that needs it
+    store.config = "bad";
+    EXPECT_EQ(run({"machine", "list"}), 1);
+}

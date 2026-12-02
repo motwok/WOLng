@@ -39,7 +39,7 @@ Relay::~Relay()
     shared_->loop = nullptr;
 }
 
-void Relay::configure(const ServiceConfig& config)
+void Relay::configure(const ServiceConfig& config, ReceiverContext&)
 {
     config_ = config;
     forward_buckets_.configure(config_.forward_rate, config_.forward_burst);

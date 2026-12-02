@@ -164,7 +164,11 @@ bool contains(const std::string& text, const std::string& part)
 
 TEST_F(Programs, VersionAndHelp)
 {
+#if defined(_WIN32)
     for (const auto* p : {"wolng", "wolng-hostd", "wolng-relay"}) {
+#else
+    for (const auto* p : {"wolng", "wolng-hostd", "wolng-relay", "wolng-vmd"}) {
+#endif
         const auto v = run({bin(p), "version"});
         EXPECT_EQ(v.exit_code, 0) << p;
         EXPECT_TRUE(contains(v.out, std::string(p) + " ")) << v.out;
@@ -330,3 +334,82 @@ TEST_F(Programs, ServiceMode)
     close(fd);
 #endif
 }
+
+#if !defined(_WIN32)
+// W2 with an own profile of small scripts, the libvirt test driver (Linux) and no Docker (TST-3).
+TEST_F(Programs, VmService)
+{
+    const auto d = dir_.string();
+    const auto script = [&](const std::string& name, const std::string& body) {
+        std::ofstream(dir_ / name) << body << "\n";
+        return "/bin/sh " + d + "/" + name;
+    };
+    const auto vmd = [&](std::vector<std::string> args) {
+        args.insert(args.begin(), bin("wolng-vmd"));
+        return run(args);
+    };
+    ASSERT_EQ(vmd({"config", "set", "general", "listen", "47300"}).exit_code, 0);
+    ASSERT_EQ(vmd({"config", "set", "host", "mac", "02:00:00:00:00:5F"}).exit_code, 0);
+    ASSERT_EQ(vmd({"config", "set", "docker", "socket", d + "/none.sock"}).exit_code, 0);
+#if defined(__linux__)
+    ASSERT_EQ(vmd({"config", "set", "libvirt", "uri", "test:///default"}).exit_code, 0);
+#endif
+    ASSERT_EQ(
+        vmd({"config", "set", "profile test", "list", script("list.sh", "printf '02:00:00:00:00:51\tvm1\tTest VM\n'")})
+            .exit_code,
+        0);
+    ASSERT_EQ(vmd({"config", "set", "profile test", "status",
+                   script("status.sh", "if [ -f " + d + "/on ]; then echo running; else echo off; fi")})
+                  .exit_code,
+              0);
+    ASSERT_EQ(vmd({"config", "set", "profile test", "start",
+                   script("start.sh", "echo \"$1 $2\" > " + d + "/on") + " {id} {name}"})
+                  .exit_code,
+              0);
+    ASSERT_EQ(vmd({"config", "set", "profile test", "stop", script("stop.sh", "rm " + d + "/on")}).exit_code, 0);
+    const auto listed = vmd({"machine", "list"});
+    EXPECT_EQ(listed.exit_code, 0) << listed.err;
+    EXPECT_TRUE(contains(listed.out, "test\tok\n")) << listed.out;
+    EXPECT_TRUE(contains(listed.out, "docker\tunavailable\t")) << listed.out;
+    EXPECT_TRUE(contains(listed.out, "test:vm1\tTest VM\t02:00:00:00:00:51\toff\n")) << listed.out;
+#if defined(__linux__)
+    EXPECT_TRUE(contains(listed.out, "libvirt\tok\n")) << listed.out;
+    EXPECT_TRUE(contains(listed.out, "\ttest\t")) << listed.out;
+#endif
+    ASSERT_EQ(vmd({"key", "generate", "5"}).exit_code, 0);
+    ASSERT_EQ(vmd({"target", "grant", "Test VM", "5"}).exit_code, 0);
+    EXPECT_TRUE(contains(vmd({"target", "list"}).out, "test:vm1\tTest VM\t02:00:00:00:00:51\t5\tno\tok"));
+    const auto key = key_of("wolng-vmd", "5");
+    ASSERT_EQ(run({bin("wolng"), "key", "set", "5", key}).exit_code, 0);
+    ASSERT_EQ(
+        run({bin("wolng"), "target", "add", "vm", "02:00:00:00:00:51", "127.0.0.1:47300", "-keyid", "5"}).exit_code, 0);
+
+    set_env("WOLNG_TEST_EXIT_AFTER_MS", "60000");
+    auto service = start({bin("wolng-vmd"), "run", "-log-level", "debug"});
+    unset_env("WOLNG_TEST_EXIT_AFTER_MS");
+    pause(2000);
+    const auto wait_for = [&](bool on) {
+        for (int i = 0; i < 50 && std::filesystem::exists(dir_ / "on") != on; ++i) {
+            pause(100);
+        }
+        return std::filesystem::exists(dir_ / "on") == on;
+    };
+    EXPECT_EQ(run({bin("wolng"), "vm"}).exit_code, 0);
+    EXPECT_TRUE(wait_for(true));
+    EXPECT_EQ(run({bin("wolng"), "vm"}).exit_code, 0); // already running
+    EXPECT_EQ(run({bin("wolng"), "vm", "-action", "stop"}).exit_code, 0);
+    EXPECT_TRUE(wait_for(false));
+    EXPECT_EQ(run({bin("wolng"), "vm", "-action", "reset"}).exit_code, 0); // no command
+    pause(500);
+    stop_service(47300);
+    const auto r = wait(service);
+    EXPECT_EQ(r.exit_code, 0) << r.err;
+    EXPECT_TRUE(contains(r.err, "cache_loaded platform=test machines=1")) << r.err;
+    EXPECT_TRUE(contains(r.err, "info platform_unavailable platform=docker")) << r.err;
+    EXPECT_TRUE(contains(r.err, "executed")) << r.err;
+    EXPECT_TRUE(contains(r.err, "state_unchanged")) << r.err;
+    EXPECT_TRUE(contains(r.err, "reason=action_not_supported")) << r.err;
+    std::ifstream on_file(dir_ / "on");
+    EXPECT_FALSE(on_file.is_open());
+}
+#endif

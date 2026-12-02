@@ -117,7 +117,7 @@ void Receiver::apply(Loaded loaded)
         global_failures_.emplace(total / 60.0, total, deps_.clock->steady());
     }
     if (deps_.extension != nullptr) {
-        deps_.extension->configure(config_);
+        deps_.extension->configure(config_, *this);
     }
 }
 
@@ -178,6 +178,9 @@ void Receiver::stop()
     }
     running_ = false;
     deps_.network->stop();
+    if (deps_.extension != nullptr) {
+        deps_.extension->stop();
+    }
     for (const auto& entry : config_.listen) {
         for (auto family : {Family::v4, Family::v6}) {
             listener_->close(entry.port, family);

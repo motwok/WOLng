@@ -141,12 +141,16 @@ ServiceCliEnv platform_cli_env(ProgramKind kind, const ExtensionFactory& extensi
     return env;
 }
 
-int service_main(ProgramKind kind, int argc, char** argv, const ExtensionFactory& extension)
+int service_main(ProgramKind kind, int argc, char** argv, const ExtensionFactory& extension,
+                 const std::function<void(ServiceCliEnv&)>& customize)
 {
     init_console();
     auto translator = make_translator();
     auto env = platform_cli_env(kind, extension);
     env.translator = translator.get();
+    if (customize) {
+        customize(env);
+    }
     return service_cli(command_line_args(argc, argv), env);
 }
 

@@ -157,7 +157,8 @@ TEST(Config, Lookup)
     EXPECT_EQ(find_section(ProgramKind::relay, "nope"), nullptr);
     EXPECT_EQ(canonical_arg(ArgKind::mac, "aabbccddeeff"), "AA:BB:CC:DD:EE:FF");
     EXPECT_FALSE(canonical_arg(ArgKind::mac, "x"));
-    EXPECT_EQ(canonical_arg(ArgKind::name, "libvirt"), "libvirt");
+    EXPECT_EQ(canonical_arg(ArgKind::name, "vbox"), "vbox");
+    EXPECT_FALSE(canonical_arg(ArgKind::name, "libvirt"));
     EXPECT_FALSE(canonical_arg(ArgKind::name, ""));
 }
 
@@ -173,4 +174,76 @@ TEST(Config, ChangedSections)
               (std::vector<std::string>{"general", "mac 02:00:00:00:00:01"}));
     EXPECT_EQ(changed_sections(b, a, ProgramKind::hostd),
               (std::vector<std::string>{"general", "mac 02:00:00:00:00:01"}));
+}
+
+TEST(Config, MachineSections)
+{
+    const auto r = load("[machines]\ncache_ttl = 5\nshutdown_delay = 1\nrestart_delay = 2\n"
+                        "[libvirt]\nenabled = yes\nuri = test:///default\ntimeout = 7\n"
+                        "[docker]\nenabled = no\nsocket = /run/d.sock\ntimeout = 9\n"
+                        "[profile vbox]\nlist = /opt/list \"a b\"\nstatus = st {id}\nstart = go {id}\n"
+                        "shutdown = a\nshutdown_now = b\nstop = c\nreset = d\nrestart = e\n"
+                        "running_states = on\nrunning_states = busy\ntimeout = 3\nrun_as = alice\n",
+                        ProgramKind::vmd);
+    ASSERT_TRUE(r.errors.empty()) << ids(r).front();
+    const auto& c = r.config;
+    EXPECT_EQ(c.cache_ttl, 5U);
+    EXPECT_EQ(c.machine_shutdown_delay, 1U);
+    EXPECT_EQ(c.machine_restart_delay, 2U);
+    EXPECT_EQ(c.libvirt_enabled, std::optional<bool>(true));
+    EXPECT_EQ(c.libvirt_uri, "test:///default");
+    EXPECT_EQ(c.libvirt_timeout, 7U);
+    EXPECT_EQ(c.docker_enabled, std::optional<bool>(false));
+    EXPECT_EQ(c.docker_socket, "/run/d.sock");
+    EXPECT_EQ(c.docker_timeout, 9U);
+    ASSERT_EQ(c.profiles.size(), 1U);
+    const auto& p = c.profiles[0];
+    EXPECT_EQ(p.name, "vbox");
+    EXPECT_EQ(p.list, "/opt/list \"a b\"");
+    EXPECT_EQ(p.command(Action::start), "go {id}");
+    EXPECT_EQ(p.command(Action::shutdown), "a");
+    EXPECT_EQ(p.command(Action::shutdown_now), "b");
+    EXPECT_EQ(p.command(Action::stop), "c");
+    EXPECT_EQ(p.command(Action::reset), "d");
+    EXPECT_EQ(p.command(Action::restart), "e");
+    EXPECT_EQ(p.running_states, (std::vector<std::string>{"on", "busy"}));
+    EXPECT_EQ(p.timeout, 3U);
+    EXPECT_EQ(p.run_as, "alice");
+
+    const auto text = format_config(c, ProgramKind::vmd);
+    EXPECT_NE(text.find("[libvirt]\nenabled = yes\nuri = test:///default\ntimeout = 7\n"), std::string::npos) << text;
+    EXPECT_NE(text.find("[docker]\nenabled = no\nsocket = /run/d.sock\ntimeout = 9\n"), std::string::npos);
+    EXPECT_NE(text.find("[profile vbox]\nlist = /opt/list \"a b\"\nstatus = st {id}\n"), std::string::npos);
+    EXPECT_NE(text.find("running_states = busy\ntimeout = 3\nrun_as = alice\n"), std::string::npos);
+    EXPECT_EQ(load(text, ProgramKind::vmd).config.profiles, c.profiles);
+
+    const auto hyperv = load("[hyperv]\nenabled = no\ntimeout = 30\n[profile x]\nlist = l\n", ProgramKind::hyperv);
+    ASSERT_TRUE(hyperv.errors.empty());
+    EXPECT_EQ(hyperv.config.hyperv_enabled, std::optional<bool>(false));
+    EXPECT_EQ(hyperv.config.hyperv_timeout, 30U);
+    EXPECT_NE(format_config(hyperv.config, ProgramKind::hyperv).find("[hyperv]\nenabled = no\ntimeout = 30\n"),
+              std::string::npos);
+    EXPECT_NE(format_config(default_config(), ProgramKind::hyperv).find("socket = " + default_docker_socket()),
+              std::string::npos);
+    EXPECT_FALSE(default_config().hyperv_enabled.has_value());
+}
+
+TEST(Config, MachineErrors)
+{
+    EXPECT_EQ(ids(load("[profile x]\nstart = a\n", ProgramKind::vmd)),
+              (std::vector<std::string>{"err_cfg_profile_incomplete"}));
+    EXPECT_EQ(ids(load("[profile docker]\nlist = a\n", ProgramKind::vmd)),
+              (std::vector<std::string>{"err_cfg_bad_arg"}));
+    EXPECT_EQ(ids(load("[profile a/b]\nlist = a\n", ProgramKind::vmd)), (std::vector<std::string>{"err_cfg_bad_arg"}));
+    EXPECT_EQ(ids(load("[profile x]\nlist = \"open\n", ProgramKind::vmd)),
+              (std::vector<std::string>{"err_cfg_bad_value", "err_cfg_profile_incomplete"}));
+    EXPECT_EQ(ids(load("[profile x]\nlist = a\nrun_as = b\n", ProgramKind::hyperv)),
+              (std::vector<std::string>{"err_cfg_unknown_key"}));
+    EXPECT_EQ(ids(load("[libvirt]\n", ProgramKind::hyperv)), (std::vector<std::string>{"err_cfg_unknown_section"}));
+    EXPECT_EQ(ids(load("[hyperv]\n", ProgramKind::vmd)), (std::vector<std::string>{"err_cfg_unknown_section"}));
+    EXPECT_EQ(ids(load("[docker]\n", ProgramKind::relay)), (std::vector<std::string>{"err_cfg_unknown_section"}));
+    EXPECT_EQ(ids(load("[libvirt]\nuri =\n", ProgramKind::vmd)), (std::vector<std::string>{"err_cfg_bad_value"}));
+    EXPECT_TRUE(is_cross_key_rule("err_cfg_protect_empty"));
+    EXPECT_TRUE(is_cross_key_rule("err_cfg_profile_incomplete"));
+    EXPECT_FALSE(is_cross_key_rule("err_cfg_bad_value"));
 }

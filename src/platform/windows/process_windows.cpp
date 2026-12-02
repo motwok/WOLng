@@ -117,6 +117,14 @@ public:
         }
     }
 
+    void run_as(const std::string& user, const std::vector<std::string>& argv, std::chrono::seconds,
+                std::function<void(ProcessResult)> done) override
+    {
+        ProcessResult r;
+        r.start_error = make_error("err_run_as", {argv[0], user});
+        loop_.post([r = std::move(r), done = std::move(done)] { done(r); });
+    }
+
 private:
     struct Holder {
         EventLoop* loop;

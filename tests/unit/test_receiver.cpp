@@ -22,7 +22,7 @@ public:
 
 class FakeExtension : public ReceiverExtension {
 public:
-    void configure(const ServiceConfig&) override { ++configured; }
+    void configure(const ServiceConfig&, ReceiverContext&) override { ++configured; }
     void handle(const Datagram& d, const PacketParse& parse, Event event, ReceiverContext& context) override
     {
         ++handled;

@@ -24,7 +24,7 @@ public:
           const Translator* translator);
     ~Relay() override;
 
-    void configure(const ServiceConfig& config) override;
+    void configure(const ServiceConfig& config, ReceiverContext& context) override;
     void handle(const Datagram& d, const PacketParse& parse, Event event, ReceiverContext& context) override;
     bool claims(const Mac&) const override { return false; }
 

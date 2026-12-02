@@ -57,6 +57,42 @@ std::vector<SectionInfo> build_schema(ProgramKind kind)
                       uint_key("forward_burst", 1, 100000), uint_key("dedup_window", 0, 3600)}});
     }
     s.push_back(mac);
+    if (kind == ProgramKind::hyperv || kind == ProgramKind::vmd) {
+        s.push_back({"machines",
+                     "Machines",
+                     ArgKind::none,
+                     {uint_key("cache_ttl", 1, 1440), uint_key("shutdown_delay", 0, max_delay),
+                      uint_key("restart_delay", 0, max_delay)}});
+        SectionInfo profile{"profile",
+                            "Profile",
+                            ArgKind::name,
+                            {key("list", KeyType::command), key("status", KeyType::command),
+                             key("start", KeyType::command), key("shutdown", KeyType::command),
+                             key("shutdown_now", KeyType::command), key("stop", KeyType::command),
+                             key("reset", KeyType::command), key("restart", KeyType::command),
+                             key("running_states", KeyType::text, true), uint_key("timeout", 1, max_delay)}};
+        if (kind == ProgramKind::vmd) {
+            profile.keys.push_back(key("run_as", KeyType::text));
+        }
+        s.push_back(profile);
+        if (kind == ProgramKind::hyperv) {
+            s.push_back({"hyperv",
+                         "HyperV",
+                         ArgKind::none,
+                         {key("enabled", KeyType::boolean), uint_key("timeout", 1, max_delay)}});
+        } else {
+            s.push_back(
+                {"libvirt",
+                 "Libvirt",
+                 ArgKind::none,
+                 {key("enabled", KeyType::boolean), key("uri", KeyType::text), uint_key("timeout", 1, max_delay)}});
+        }
+        s.push_back(
+            {"docker",
+             "Docker",
+             ArgKind::none,
+             {key("enabled", KeyType::boolean), key("socket", KeyType::text), uint_key("timeout", 1, max_delay)}});
+    }
     return s;
 }
 
@@ -94,6 +130,7 @@ struct Value {
     std::vector<ListenEntry> listen;
     std::vector<Mac> macs;
     std::vector<ForwardEntry> forward;
+    std::vector<std::string> texts;
 };
 
 class Loader {
@@ -178,11 +215,16 @@ private:
             if (ok) {
                 acc.macs.push_back(*m);
             }
-        } else {
+        } else if (k.type == KeyType::forward) {
             const auto f = parse_forward(v);
             ok = f.has_value();
             if (ok) {
                 acc.forward.push_back(*f);
+            }
+        } else {
+            ok = !v.empty() && (k.type != KeyType::command || parse_command(v).ok());
+            if (ok) {
+                acc.texts.push_back(v);
             }
         }
         if (!ok) {
@@ -273,6 +315,55 @@ private:
             if (has("dedup_window")) {
                 c.dedup_window = static_cast<std::uint32_t>(v["dedup_window"].number);
             }
+        } else if (section == "machines") {
+            if (has("cache_ttl")) {
+                c.cache_ttl = static_cast<std::uint32_t>(v["cache_ttl"].number);
+            }
+            if (has("shutdown_delay")) {
+                c.machine_shutdown_delay = static_cast<std::uint32_t>(v["shutdown_delay"].number);
+            }
+            if (has("restart_delay")) {
+                c.machine_restart_delay = static_cast<std::uint32_t>(v["restart_delay"].number);
+            }
+        } else if (section == "hyperv" || section == "libvirt" || section == "docker") {
+            const bool hyperv = section == "hyperv";
+            const bool libvirt = section == "libvirt";
+            auto& enabled = hyperv ? c.hyperv_enabled : libvirt ? c.libvirt_enabled : c.docker_enabled;
+            auto& timeout = hyperv ? c.hyperv_timeout : libvirt ? c.libvirt_timeout : c.docker_timeout;
+            if (has("enabled")) {
+                enabled = v["enabled"].flag;
+            }
+            if (has("timeout")) {
+                timeout = static_cast<std::uint32_t>(v["timeout"].number);
+            }
+            if (has("uri") && !v["uri"].texts.empty()) {
+                c.libvirt_uri = v["uri"].texts.front();
+            }
+            if (has("socket") && !v["socket"].texts.empty()) {
+                c.docker_socket = v["socket"].texts.front();
+            }
+        } else if (section == "profile") {
+            Profile p;
+            p.name = arg;
+            const auto text = [&](const char* k) {
+                return has(k) && !v[k].texts.empty() ? v[k].texts.front() : std::string();
+            };
+            p.list = text("list");
+            p.status = text("status");
+            p.start = text("start");
+            p.shutdown = text("shutdown");
+            p.shutdown_now = text("shutdown_now");
+            p.stop = text("stop");
+            p.reset = text("reset");
+            p.restart = text("restart");
+            p.run_as = text("run_as");
+            if (has("running_states")) {
+                p.running_states = v["running_states"].texts;
+            }
+            if (has("timeout")) {
+                p.timeout = static_cast<std::uint32_t>(v["timeout"].number);
+            }
+            c.profiles.push_back(p);
         } else {
             MacSettings m;
             m.mac = *parse_mac(arg);
@@ -303,6 +394,11 @@ private:
         }
         if (c.protect_mode == ProtectMode::include && c.protect.empty()) {
             result_.errors.push_back(make_error("err_cfg_protect_empty"));
+        }
+        for (const auto& p : c.profiles) {
+            if (p.list.empty()) {
+                result_.errors.push_back(make_error("err_cfg_profile_incomplete", {p.name}));
+            }
         }
     }
 
@@ -393,10 +489,24 @@ std::optional<std::string> canonical_arg(ArgKind kind, std::string_view arg)
         }
         return format_mac(*mac);
     }
-    if (arg.empty()) {
+    if (!valid_profile_name(arg)) {
         return std::nullopt;
     }
     return std::string(arg);
+}
+
+bool is_cross_key_rule(std::string_view error_id)
+{
+    return error_id == "err_cfg_protect_empty" || error_id == "err_cfg_profile_incomplete";
+}
+
+std::string default_docker_socket()
+{
+#if defined(_WIN32)
+    return R"(\\.\pipe\docker_engine)";
+#else
+    return "/var/run/docker.sock";
+#endif
 }
 
 const MacSettings* ServiceConfig::find_mac(const Mac& mac) const
@@ -461,6 +571,54 @@ std::string format_config(const ServiceConfig& c, ProgramKind kind)
         lines.push_back("forward_burst = " + std::to_string(c.forward_burst));
         lines.push_back("dedup_window = " + std::to_string(c.dedup_window));
         append_section(out, "relay", lines);
+    }
+
+    if (kind == ProgramKind::hyperv || kind == ProgramKind::vmd) {
+        lines.clear();
+        lines.push_back("cache_ttl = " + std::to_string(c.cache_ttl));
+        lines.push_back("shutdown_delay = " + std::to_string(c.machine_shutdown_delay));
+        lines.push_back("restart_delay = " + std::to_string(c.machine_restart_delay));
+        append_section(out, "machines", lines);
+        lines.clear();
+        if (kind == ProgramKind::hyperv) {
+            lines.push_back("enabled = " + yes_no(c.hyperv_enabled.value_or(true)));
+            lines.push_back("timeout = " + std::to_string(c.hyperv_timeout));
+            append_section(out, "hyperv", lines);
+        } else {
+            lines.push_back("enabled = " + yes_no(c.libvirt_enabled.value_or(true)));
+            lines.push_back("uri = " + c.libvirt_uri);
+            lines.push_back("timeout = " + std::to_string(c.libvirt_timeout));
+            append_section(out, "libvirt", lines);
+        }
+        lines.clear();
+        lines.push_back("enabled = " + yes_no(c.docker_enabled.value_or(true)));
+        lines.push_back("socket = " + c.docker_socket);
+        lines.push_back("timeout = " + std::to_string(c.docker_timeout));
+        append_section(out, "docker", lines);
+        for (const auto& p : c.profiles) {
+            lines.clear();
+            const std::pair<const char*, const std::string*> commands[] = {{"list", &p.list},
+                                                                           {"status", &p.status},
+                                                                           {"start", &p.start},
+                                                                           {"shutdown", &p.shutdown},
+                                                                           {"shutdown_now", &p.shutdown_now},
+                                                                           {"stop", &p.stop},
+                                                                           {"reset", &p.reset},
+                                                                           {"restart", &p.restart}};
+            for (const auto& [name, value] : commands) {
+                if (!value->empty()) {
+                    lines.push_back(std::string(name) + " = " + *value);
+                }
+            }
+            for (const auto& s : p.running_states) {
+                lines.push_back("running_states = " + s);
+            }
+            lines.push_back("timeout = " + std::to_string(p.timeout));
+            if (!p.run_as.empty()) {
+                lines.push_back("run_as = " + p.run_as);
+            }
+            append_section(out, "profile " + p.name, lines);
+        }
     }
 
     for (const auto& m : c.macs) {

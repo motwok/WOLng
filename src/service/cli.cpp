@@ -53,7 +53,8 @@ private:
             *env_.out << program_name(env_.kind) << ' ' << version_string << '\n';
             return 0;
         }
-        if (cmd != "run" && cmd != "service" && cmd != "config" && cmd != "key" && cmd != "target") {
+        const bool machines = cmd == "machine" && env_.list_machines;
+        if (cmd != "run" && cmd != "service" && cmd != "config" && cmd != "key" && cmd != "target" && !machines) {
             throw UsageError{};
         }
         if (!env_.is_admin()) {
@@ -72,6 +73,9 @@ private:
         }
         if (cmd == "key") {
             return key();
+        }
+        if (machines) {
+            return machine();
         }
         return target();
     }
@@ -256,11 +260,11 @@ private:
         for (const auto& v : values) {
             s.entries.push_back({key_name, v, "config set"});
         }
-        // Only the value itself is checked here; rules across keys (protect_mode/protect) are checked
+        // Only the value itself is checked here; rules across keys are checked
         // by config check and on load, so the keys can be set in any order.
         bool invalid = false;
         for (const auto& e : load_config(check, env_.kind).errors) {
-            if (e.id != "err_cfg_protect_empty") {
+            if (!is_cross_key_rule(e.id)) {
                 print_error(e);
                 invalid = true;
             }
@@ -386,7 +390,40 @@ private:
         if (env_.kind == ProgramKind::relay && mac) {
             return describe(format_mac(*mac));
         }
+        if (env_.list_machines) {
+            const auto colon = input.find(':');
+            std::vector<TargetInfo> found;
+            for (const auto& l : machines()) {
+                const bool prefixed = colon != std::string::npos && input.substr(0, colon) == l.platform;
+                const auto wanted = prefixed ? input.substr(colon + 1) : input;
+                for (const auto& [m, state] : l.machines) {
+                    const bool by_mac =
+                        !prefixed && mac && std::find(m.macs.begin(), m.macs.end(), *mac) != m.macs.end();
+                    if (m.name == wanted || iequals(m.id, wanted) || by_mac) {
+                        found.push_back(TargetInfo{l.platform + ":" + m.id, m.name, m.macs, true});
+                    }
+                }
+            }
+            if (found.size() == 1) {
+                return found.front();
+            }
+            if (found.size() > 1) {
+                std::vector<std::string> ids;
+                for (const auto& f : found) {
+                    ids.push_back(f.id);
+                }
+                return make_error("err_target_ambiguous", {input, join(ids, ", ")});
+            }
+        }
         return make_error("err_bad_target", {input});
+    }
+
+    const std::vector<MachineListing>& machines() const
+    {
+        if (!machines_) {
+            machines_ = env_.list_machines(config_);
+        }
+        return *machines_;
     }
 
     TargetInfo describe(const std::string& id) const
@@ -397,6 +434,16 @@ private:
         if (id == "host") {
             const auto macs = env_.host_macs();
             return TargetInfo{id, env_.host_name(), {macs.begin(), macs.end()}, true};
+        }
+        if (env_.list_machines) {
+            for (const auto& l : machines()) {
+                for (const auto& [m, state] : l.machines) {
+                    if (l.platform + ":" + m.id == id) {
+                        return TargetInfo{id, m.name, m.macs, true};
+                    }
+                }
+            }
+            return TargetInfo{id, "-", {}, false};
         }
         const auto mac = parse_mac(id);
         if (mac) {
@@ -413,6 +460,7 @@ private:
         if (!d) {
             return 1;
         }
+        config_ = d->config;
         if (sub == "list") {
             expect_count(2);
             for (const auto& [id, grant] : d->targets) {
@@ -478,8 +526,39 @@ private:
         return st ? 0 : fail(st.error());
     }
 
+    int machine()
+    {
+        if (arg(1) != "list") {
+            throw UsageError{};
+        }
+        expect_count(2);
+        auto store = env_.make_store({});
+        const auto d = load_valid(*store);
+        if (!d) {
+            return 1;
+        }
+        const auto list = env_.list_machines(d->config);
+        for (const auto& l : list) {
+            *env_.out << l.platform << '\t' << (l.error ? "unavailable\t" + render(env_.translator, *l.error) : "ok")
+                      << '\n';
+        }
+        for (const auto& l : list) {
+            for (const auto& [m, state] : l.machines) {
+                std::vector<std::string> macs;
+                for (const auto& mac : m.macs) {
+                    macs.push_back(format_mac(mac));
+                }
+                *env_.out << l.platform << ':' << m.id << '\t' << m.name << '\t'
+                          << (macs.empty() ? "-" : join(macs, ",")) << '\t' << state << '\n';
+            }
+        }
+        return 0;
+    }
+
     ServiceCliEnv& env_;
     std::vector<std::string> args_;
+    ServiceConfig config_;
+    mutable std::optional<std::vector<MachineListing>> machines_;
 };
 
 } // namespace

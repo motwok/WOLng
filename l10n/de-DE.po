@@ -141,7 +141,7 @@ msgid "msg_host_restart"
 msgstr "WOLng: Neustart angefordert von {1}"
 
 msgid "help_service"
-msgstr "Aufruf: {1} <Befehl>\n\n  run [-config <Datei>] [-log-level debug|info|warn|error]\n                      im Vordergrund ausführen (Strg+C beendet)\n  service             vom Dienstverwalter gestartet\n  config check        Konfiguration, Freigaben und Schlüssel prüfen\n  config show         wirksame Konfiguration anzeigen\n  config set <Abschnitt> <Schlüssel> <Wert>\n  key generate <Key-ID> [-comment <Text>] [-force]\n  key set <Key-ID> <Base32>|- [-comment <Text>]\n  key show <Key-ID>\n  key delete <Key-ID> [-force]\n  key list\n  target grant <Ziel> <Key-ID>...\n  target revoke <Ziel> <Key-ID>...\n  target start-without-totp <Ziel> yes|no\n  target remove <Ziel>\n  target list\n  version\n  help"
+msgstr "Aufruf: {1} <Befehl>\n\n  run [-config <Datei>] [-log-level debug|info|warn|error]\n                      im Vordergrund ausführen (Strg+C beendet)\n  service             vom Dienstverwalter gestartet\n  config check        Konfiguration, Freigaben und Schlüssel prüfen\n  config show         wirksame Konfiguration anzeigen\n  config set <Abschnitt> <Schlüssel> <Wert>\n  key generate <Key-ID> [-comment <Text>] [-force]\n  key set <Key-ID> <Base32>|- [-comment <Text>]\n  key show <Key-ID>\n  key delete <Key-ID> [-force]\n  key list\n  target grant <Ziel> <Key-ID>...\n  target revoke <Ziel> <Key-ID>...\n  target start-without-totp <Ziel> yes|no\n  target remove <Ziel>\n  target list\n  machine list        Maschinen aller Plattformen (wolng-hyperv, wolng-vmd)\n  version\n  help"
 
 msgid "help_sender"
 msgstr "Aufruf: wolng <Name|MAC> [<Adresse>[:<Port>]] [-action start|shutdown|shutdown-now|stop|reset|restart]\n              [-config <Datei>] [-keyid <Key-ID>] [-key <Base32>|-] [-code <6 Ziffern>] [-port <Port>]\n       wolng key generate|set|show|delete|list ...\n       wolng target add <Name> <MAC> [<Adresse>[:<Port>]] [-keyid <Key-ID>]\n       wolng target remove <Name>\n       wolng target list\n       wolng version\n       wolng help"
@@ -157,3 +157,54 @@ msgstr "{1}: der Schlüssel lässt sich nicht entschlüsseln"
 
 msgid "err_service_console"
 msgstr "Dieses Programm startet der Dienstverwalter; auf der Konsole \"run\" verwenden ({1})."
+
+msgid "err_cfg_profile_incomplete"
+msgstr "Profil {1}: Der Schlüssel list fehlt."
+
+msgid "err_cmd_syntax"
+msgstr "Ungültiger Befehl: {1}"
+
+msgid "err_run_as"
+msgstr "{1} kann auf diesem System nicht als Benutzer {2} gestartet werden."
+
+msgid "err_unknown_user"
+msgstr "Unbekannter Benutzer {1}."
+
+msgid "err_platform_timeout"
+msgstr "{1}: keine Antwort innerhalb von {2} s."
+
+msgid "err_target_ambiguous"
+msgstr "{1} passt auf mehrere Maschinen: {2}"
+
+msgid "err_libvirt_missing"
+msgstr "libvirt ist nicht verfügbar: {1}"
+
+msgid "err_libvirt_symbol"
+msgstr "libvirt ist zu alt: Die Funktion {1} fehlt."
+
+msgid "err_libvirt_version"
+msgstr "libvirt {1} ist zu alt; nötig ist {2} oder neuer."
+
+msgid "err_libvirt"
+msgstr "{1} fehlgeschlagen: {2}"
+
+msgid "err_http"
+msgstr "Ungültige HTTP-Antwort: {1}"
+
+msgid "err_docker_connect"
+msgstr "Docker unter {1}: {2}"
+
+msgid "err_docker"
+msgstr "Docker antwortete {1}: {2}"
+
+msgid "err_docker_response"
+msgstr "Docker hat auf {1} unerwartet geantwortet."
+
+msgid "err_docker_api_old"
+msgstr "Docker Engine API {1} ist zu alt; nötig ist {2} oder neuer."
+
+msgid "err_docker_missing"
+msgstr "Kein Docker-Container für {1}."
+
+msgid "err_docker_stack"
+msgstr "Container fehlgeschlagen ({1}): {2}"

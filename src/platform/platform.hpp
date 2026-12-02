@@ -157,6 +157,9 @@ public:
     virtual ~ProcessRunner() = default;
     virtual void run(const std::vector<std::string>& argv, std::chrono::seconds timeout,
                      std::function<void(ProcessResult)> done) = 0;
+    // As user (UID, GID, supplementary groups, HOME); Linux/macOS only (BM-1).
+    virtual void run_as(const std::string& user, const std::vector<std::string>& argv, std::chrono::seconds timeout,
+                        std::function<void(ProcessResult)> done) = 0;
 };
 
 std::unique_ptr<ProcessRunner> make_process_runner(EventLoop& loop);

@@ -85,6 +85,7 @@ struct WinApi {
     decltype(&::SetConsoleCtrlHandler) SetConsoleCtrlHandler = &::SetConsoleCtrlHandler;
 
     decltype(&::CreateNamedPipeW) CreateNamedPipeW = &::CreateNamedPipeW;
+    decltype(&::WaitNamedPipeW) WaitNamedPipeW = &::WaitNamedPipeW;
     decltype(&::CreateProcessW) CreateProcessW = &::CreateProcessW;
     decltype(&::TerminateProcess) TerminateProcess = &::TerminateProcess;
     decltype(&::GetExitCodeProcess) GetExitCodeProcess = &::GetExitCodeProcess;

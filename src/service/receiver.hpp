@@ -28,16 +28,19 @@ public:
     virtual EventLoop& loop() = 0;
     virtual const std::vector<NetInterface>& interfaces() const = 0;
     virtual const ServiceConfig& config() const = 0;
+    virtual const std::set<Mac>& host_macs() const = 0;
 };
 
 class ReceiverExtension {
 public:
     virtual ~ReceiverExtension() = default;
-    virtual void configure(const ServiceConfig& config) = 0;
+    virtual void configure(const ServiceConfig& config, ReceiverContext& context) = 0;
     // A packet whose MAC is not a host MAC (or the host function is off); parse.packet is set.
     virtual void handle(const Datagram& d, const PacketParse& parse, Event event, ReceiverContext& context) = 0;
     // MACs that belong to targets of the extension (MACH-3).
     virtual bool claims(const Mac& mac) const = 0;
+    // The service ends (WAIT-3).
+    virtual void stop() {}
 };
 
 struct ReceiverDeps {
@@ -75,7 +78,7 @@ public:
     const std::vector<NetInterface>& interfaces() const override { return interfaces_; }
     const ServiceConfig& config() const override { return config_; }
 
-    const std::set<Mac>& host_macs() const { return host_macs_; }
+    const std::set<Mac>& host_macs() const override { return host_macs_; }
     std::vector<std::string> endpoints() const;
 
 private:

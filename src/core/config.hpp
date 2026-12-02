@@ -6,6 +6,7 @@
 #include "core/log.hpp"
 #include "core/mac.hpp"
 #include "core/net.hpp"
+#include "core/profile.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -20,7 +21,7 @@ enum class ProgramKind : std::uint8_t { hyperv, vmd, relay, hostd };
 std::string_view program_name(ProgramKind kind);     // wolng-hyperv, ...
 std::string_view service_key_name(ProgramKind kind); // HyperV, VM, Relay, Host (registry)
 
-enum class KeyType : std::uint8_t { boolean, uinteger, level, listen, mac, forward, protect_mode };
+enum class KeyType : std::uint8_t { boolean, uinteger, level, listen, mac, forward, protect_mode, text, command };
 
 enum class ArgKind : std::uint8_t { none, mac, name };
 
@@ -46,6 +47,9 @@ const KeyInfo* find_key(const SectionInfo& section, std::string_view key);
 
 // Canonical form of a section argument (MACs canonical, names unchanged); nullopt if invalid.
 std::optional<std::string> canonical_arg(ArgKind kind, std::string_view arg);
+
+// Docker socket or named pipe of the OS (DK-1).
+std::string default_docker_socket();
 
 enum class ProtectMode : std::uint8_t { off, include, exclude };
 
@@ -81,6 +85,20 @@ struct ServiceConfig {
     std::uint32_t forward_burst = 20;
     std::uint32_t dedup_window = 2;
 
+    std::uint32_t cache_ttl = 10;
+    std::uint32_t machine_shutdown_delay = 60;
+    std::uint32_t machine_restart_delay = 60;
+    std::vector<Profile> profiles;
+    // Native platforms (MACH-1): unset enabled = on, but not named in the configuration.
+    std::optional<bool> hyperv_enabled;
+    std::uint32_t hyperv_timeout = 120;
+    std::optional<bool> libvirt_enabled;
+    std::string libvirt_uri = "qemu:///system";
+    std::uint32_t libvirt_timeout = 60;
+    std::optional<bool> docker_enabled;
+    std::string docker_socket = default_docker_socket();
+    std::uint32_t docker_timeout = 60;
+
     const MacSettings* find_mac(const Mac& mac) const;
 };
 
@@ -92,6 +110,9 @@ struct ConfigLoad {
 };
 
 ConfigLoad load_config(const IniDocument& document, ProgramKind kind);
+
+// Errors of rules across keys, which config set does not check (protect_mode/protect, profile without list).
+bool is_cross_key_rule(std::string_view error_id);
 
 // Effective configuration with all defaults, as INI (config show).
 std::string format_config(const ServiceConfig& config, ProgramKind kind);

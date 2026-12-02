@@ -2,6 +2,7 @@
 #if !defined(_WIN32)
 
 #include "core/secret.hpp"
+#include "core/text.hpp"
 #include "platform/console.hpp"
 #include "platform/host_hooks.hpp"
 #include "platform/posix/api.hpp"
@@ -553,6 +554,85 @@ TEST_F(Posix, ProcessRunnerKillAndFailures)
     ASSERT_TRUE(result);
     EXPECT_EQ(result->exit_code, 0);
 #endif
+}
+
+TEST_F(Posix, RunAs)
+{
+    auto loop = make_event_loop();
+    auto runner = make_process_runner(*loop);
+    const auto start_as = [&](const std::string& user, const std::vector<std::string>& argv) {
+        std::optional<ProcessResult> result;
+        runner->run_as(user, argv, std::chrono::seconds(10), [&](ProcessResult r) {
+            result = std::move(r);
+            loop->stop();
+        });
+        run(*loop);
+        return *result;
+    };
+    const std::string self = getpwuid(geteuid())->pw_name;
+    if (geteuid() == 0) {
+        const auto* nobody = getpwnam("nobody");
+        const auto id = start_as("nobody", {"id", "-u"});
+        EXPECT_EQ(id.exit_code, 0);
+        EXPECT_EQ(std::string(trim(id.out)), std::to_string(nobody->pw_uid));
+        EXPECT_EQ(std::string(trim(start_as("nobody", {"/bin/sh", "-c", "echo $HOME"}).out)), nobody->pw_dir);
+        EXPECT_EQ(start_as("nobody", {"/nonexistent/x"}).start_error->id, "err_process_start");
+    } else {
+        EXPECT_TRUE(start_as(self, {"id"}).start_error); // setgroups needs root
+    }
+    EXPECT_EQ(start_as("no-such-user-x", {"id"}).start_error->id, "err_unknown_user");
+    EXPECT_EQ(start_as(self, {"no-such-program-x"}).start_error->id, "err_process_start");
+    const std::string path = std::getenv("PATH");
+    unsetenv("PATH");
+    EXPECT_TRUE(start_as(self, {"no-such-program-x"}).start_error);
+    setenv("PATH", ":/nonexistent", 1);
+    EXPECT_TRUE(start_as(self, {"no-such-program-x"}).start_error);
+    setenv("PATH", path.c_str(), 1);
+
+    posix_api().getgrouplist = [](const char*, auto, auto*, int*) { return -1; };
+    EXPECT_EQ(start_as(self, {"id"}).start_error->id, "err_unknown_user");
+    posix_api() = saved_posix;
+    posix_api().open = failing_open;
+    EXPECT_EQ(start_as(self, {"/bin/true"}).start_error->id, "err_process_start");
+    posix_api() = saved_posix;
+    static int pipes = 0;
+    pipes = 0;
+    posix_api().pipe = [](int* fds) {
+        if (++pipes == 3) {
+            errno = EMFILE;
+            return -1;
+        }
+        return ::pipe(fds);
+    };
+    EXPECT_TRUE(start_as(self, {"/bin/true"}).start_error);
+    posix_api() = saved_posix;
+    posix_api().fork = [] {
+        errno = EAGAIN;
+        return pid_t{-1};
+    };
+    EXPECT_TRUE(start_as(self, {"/bin/true"}).start_error);
+
+    // The child side, run in this process with fakes.
+    static int exits = 0;
+    exits = 0;
+    posix_api().fork = [] { return pid_t{0}; };
+    posix_api()._exit = [](int) { ++exits; };
+    posix_api().waitpid = [](pid_t, int*, int) { return pid_t{-1}; };
+    posix_api().dup2 = [](int, int) {
+        errno = EBADF;
+        return -1;
+    };
+    EXPECT_EQ(start_as(self, {"/bin/true"}).start_error->args[1], errno_text(EBADF));
+    posix_api().dup2 = [](int, int) { return 0; };
+    posix_api().setgroups = [](auto, const gid_t*) { return 0; };
+    posix_api().setgid = [](gid_t) { return 0; };
+    posix_api().setuid = [](uid_t) { return 0; };
+    posix_api().execve = [](const char*, char* const*, char* const*) {
+        errno = ENOEXEC;
+        return -1;
+    };
+    EXPECT_EQ(start_as(self, {"/bin/true"}).start_error->args[1], errno_text(ENOEXEC));
+    EXPECT_EQ(exits, 2);
 }
 
 TEST_F(Posix, HostHelpers)

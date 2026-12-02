@@ -10,11 +10,12 @@ namespace {
 constexpr std::array<std::string_view, 4> level_names = {"debug", "info", "warn", "error"};
 
 constexpr std::pair<std::string_view, std::uint32_t> event_ids[] = {
-    {"started", 1000},          {"stopped", 1001},         {"config_invalid", 1100}, {"config_reloaded", 1101},
-    {"not_trusted", 1102},      {"listen_failed", 1200},   {"listen_changed", 1201}, {"platform_unavailable", 1300},
-    {"cache_loaded", 1301},     {"executed", 2000},        {"discarded", 2001},      {"ambiguous", 2002},
-    {"rate_limited", 2003},     {"state_unchanged", 2004}, {"action_failed", 2100},  {"pending_scheduled", 2101},
-    {"pending_canceled", 2102}, {"pending_dropped", 2103}, {"forwarded", 3000},      {"forward_failed", 3001},
+    {"started", 1000},         {"stopped", 1001},       {"config_invalid", 1100},    {"config_reloaded", 1101},
+    {"not_trusted", 1102},     {"listen_failed", 1200}, {"listen_changed", 1201},    {"platform_unavailable", 1300},
+    {"cache_loaded", 1301},    {"mac_conflict", 1302},  {"cache_bad_line", 1303},    {"executed", 2000},
+    {"discarded", 2001},       {"ambiguous", 2002},     {"rate_limited", 2003},      {"state_unchanged", 2004},
+    {"command_output", 2005},  {"action_failed", 2100}, {"pending_scheduled", 2101}, {"pending_canceled", 2102},
+    {"pending_dropped", 2103}, {"forwarded", 3000},     {"forward_failed", 3001},
 };
 
 bool needs_quotes(std::string_view value)

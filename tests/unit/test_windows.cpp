@@ -575,6 +575,19 @@ TEST_F(Win, ProcessRunner)
     EXPECT_EQ(by["error"].start_error->id, "err_process_start");
 }
 
+TEST_F(Win, ProcessRunnerRunAs)
+{
+    auto loop = make_event_loop();
+    auto runner = make_process_runner(*loop);
+    std::optional<ProcessResult> result;
+    runner->run_as("alice", {"cmd.exe"}, std::chrono::seconds(5), [&](ProcessResult r) {
+        result = std::move(r);
+        loop->stop();
+    });
+    run(*loop);
+    EXPECT_EQ(result->start_error->id, "err_run_as");
+}
+
 TEST_F(Win, ProcessRunnerEdges)
 {
     auto loop = make_event_loop();

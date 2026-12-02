@@ -19,6 +19,7 @@ int run_daemon(ProgramKind kind, const RunOptions& options, bool service_mode, c
 ServiceCliEnv platform_cli_env(ProgramKind kind, const ExtensionFactory& extension);
 
 // main() of a service program.
-int service_main(ProgramKind kind, int argc, char** argv, const ExtensionFactory& extension = {});
+int service_main(ProgramKind kind, int argc, char** argv, const ExtensionFactory& extension = {},
+                 const std::function<void(ServiceCliEnv&)>& customize = {});
 
 } // namespace wolng

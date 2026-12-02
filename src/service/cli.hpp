@@ -4,6 +4,7 @@
 #include "core/config.hpp"
 #include "core/log.hpp"
 #include "core/message.hpp"
+#include "core/profile.hpp"
 #include "platform/platform.hpp"
 
 #include <functional>
@@ -29,6 +30,13 @@ struct TargetInfo {
     bool present = true;
 };
 
+// Machines of one platform for machine list and target resolution (CLI-5, TGT-3).
+struct MachineListing {
+    std::string platform;
+    std::optional<Error> error;                            // set: unavailable
+    std::vector<std::pair<Machine, std::string>> machines; // machine and state
+};
+
 // Everything the command line of a service needs from the outside (spec 18).
 struct ServiceCliEnv {
     ProgramKind kind = ProgramKind::hostd;
@@ -45,6 +53,8 @@ struct ServiceCliEnv {
     std::function<Expected<TargetInfo>(const std::string& input)> resolve_target;
     // Describes a stored target id for target list (name, MACs, ok/missing).
     std::function<TargetInfo(const std::string& id)> describe_target;
+    // W1/W2: loads all platforms of a configuration (machine list, TGT-3, TGT-4).
+    std::function<std::vector<MachineListing>(const ServiceConfig& config)> list_machines;
     const Translator* translator = nullptr;
     std::ostream* out = nullptr;
     std::ostream* err = nullptr;

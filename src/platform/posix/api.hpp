@@ -2,9 +2,11 @@
 #pragma once
 
 #include <fcntl.h>
+#include <grp.h>
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <netdb.h>
+#include <pwd.h>
 #include <signal.h>
 #include <spawn.h>
 #include <sys/socket.h>
@@ -24,6 +26,7 @@ namespace wolng {
 struct PosixApi {
     WOLNG_API_FN(socket);
     WOLNG_API_FN(bind);
+    WOLNG_API_FN(connect);
     WOLNG_API_FN(setsockopt);
     WOLNG_API_FN(getsockname);
     WOLNG_API_FN(recvmsg);
@@ -51,6 +54,16 @@ struct PosixApi {
     WOLNG_API_FN(posix_spawnp);
     WOLNG_API_FN(kill);
     WOLNG_API_FN(waitpid);
+    WOLNG_API_FN(fork);
+    WOLNG_API_FN(execve);
+    WOLNG_API_FN(dup2);
+    WOLNG_API_FN(setgroups);
+    WOLNG_API_FN(setgid);
+    WOLNG_API_FN(setuid);
+    WOLNG_API_FN(_exit);
+    WOLNG_API_FN(getpwnam_r);
+    WOLNG_API_FN(getgrouplist);
+    WOLNG_API_FN(access);
 };
 
 PosixApi& posix_api();

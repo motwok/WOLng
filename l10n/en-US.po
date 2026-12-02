@@ -141,7 +141,7 @@ msgid "msg_host_restart"
 msgstr "WOLng: restart requested by {1}"
 
 msgid "help_service"
-msgstr "Usage: {1} <command>\n\n  run [-config <file>] [-log-level debug|info|warn|error]\n                      run in the foreground (Ctrl+C stops)\n  service             started by the service manager\n  config check        check configuration, grants and keys\n  config show         show the effective configuration\n  config set <section> <key> <value>\n  key generate <key-id> [-comment <text>] [-force]\n  key set <key-id> <base32>|- [-comment <text>]\n  key show <key-id>\n  key delete <key-id> [-force]\n  key list\n  target grant <target> <key-id>...\n  target revoke <target> <key-id>...\n  target start-without-totp <target> yes|no\n  target remove <target>\n  target list\n  version\n  help"
+msgstr "Usage: {1} <command>\n\n  run [-config <file>] [-log-level debug|info|warn|error]\n                      run in the foreground (Ctrl+C stops)\n  service             started by the service manager\n  config check        check configuration, grants and keys\n  config show         show the effective configuration\n  config set <section> <key> <value>\n  key generate <key-id> [-comment <text>] [-force]\n  key set <key-id> <base32>|- [-comment <text>]\n  key show <key-id>\n  key delete <key-id> [-force]\n  key list\n  target grant <target> <key-id>...\n  target revoke <target> <key-id>...\n  target start-without-totp <target> yes|no\n  target remove <target>\n  target list\n  machine list        machines of all platforms (wolng-hyperv, wolng-vmd)\n  version\n  help"
 
 msgid "help_sender"
 msgstr "Usage: wolng <name|MAC> [<address>[:<port>]] [-action start|shutdown|shutdown-now|stop|reset|restart]\n             [-config <file>] [-keyid <key-id>] [-key <base32>|-] [-code <6 digits>] [-port <port>]\n       wolng key generate|set|show|delete|list ...\n       wolng target add <name> <MAC> [<address>[:<port>]] [-keyid <key-id>]\n       wolng target remove <name>\n       wolng target list\n       wolng version\n       wolng help"
@@ -157,3 +157,54 @@ msgstr "{1}: the key cannot be decrypted"
 
 msgid "err_service_console"
 msgstr "This program is started by the service manager; use \"run\" on the console ({1})."
+
+msgid "err_cfg_profile_incomplete"
+msgstr "Profile {1}: the key list is missing."
+
+msgid "err_cmd_syntax"
+msgstr "Invalid command: {1}"
+
+msgid "err_run_as"
+msgstr "Cannot start {1} as user {2} on this system."
+
+msgid "err_unknown_user"
+msgstr "Unknown user {1}."
+
+msgid "err_platform_timeout"
+msgstr "{1}: no answer within {2} s."
+
+msgid "err_target_ambiguous"
+msgstr "{1} matches several machines: {2}"
+
+msgid "err_libvirt_missing"
+msgstr "libvirt is not available: {1}"
+
+msgid "err_libvirt_symbol"
+msgstr "libvirt is too old: function {1} is missing."
+
+msgid "err_libvirt_version"
+msgstr "libvirt {1} is too old; {2} or later is required."
+
+msgid "err_libvirt"
+msgstr "{1} failed: {2}"
+
+msgid "err_http"
+msgstr "Invalid HTTP answer: {1}"
+
+msgid "err_docker_connect"
+msgstr "Docker at {1}: {2}"
+
+msgid "err_docker"
+msgstr "Docker answered {1}: {2}"
+
+msgid "err_docker_response"
+msgstr "Docker sent an unexpected answer to {1}."
+
+msgid "err_docker_api_old"
+msgstr "Docker Engine API {1} is too old; {2} or later is required."
+
+msgid "err_docker_missing"
+msgstr "No Docker container for {1}."
+
+msgid "err_docker_stack"
+msgstr "Containers failed ({1}): {2}"

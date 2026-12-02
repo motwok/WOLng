@@ -17,6 +17,7 @@ add_library(wolng_core STATIC
   core/net.cpp
   core/otp.cpp
   core/packet.cpp
+  core/profile.cpp
   core/rate_limit.cpp
   core/secret.cpp
   core/text.cpp
@@ -109,3 +110,30 @@ add_library(wolng_relay STATIC relay/relay.cpp)
 target_link_libraries(wolng_relay PUBLIC wolng_service)
 wolng_target_settings(wolng_relay)
 wolng_program(wolng-relay wolng_relay)
+
+find_package(nlohmann_json CONFIG REQUIRED)
+if(WIN32)
+  set(WOLNG_DOCKER_TRANSPORT docker/transport_windows.cpp)
+else()
+  set(WOLNG_DOCKER_TRANSPORT docker/transport_posix.cpp)
+endif()
+add_library(wolng_machines STATIC
+  cmdmod/command_platform.cpp
+  docker/docker_backend.cpp
+  docker/http.cpp
+  ${WOLNG_DOCKER_TRANSPORT}
+  machines/machines.cpp
+  machines/platforms.cpp)
+target_link_libraries(wolng_machines PUBLIC wolng_service nlohmann_json::nlohmann_json)
+wolng_target_settings(wolng_machines)
+
+if(NOT WIN32 AND NOT APPLE)
+  find_path(LIBVIRT_INCLUDE_DIR libvirt/libvirt.h REQUIRED)
+  add_library(wolng_libvirt STATIC libvirt/libvirt_api.cpp libvirt/libvirt_backend.cpp)
+  target_include_directories(wolng_libvirt PUBLIC "${LIBVIRT_INCLUDE_DIR}")
+  target_link_libraries(wolng_libvirt PUBLIC wolng_machines ${CMAKE_DL_LIBS})
+  wolng_target_settings(wolng_libvirt)
+  wolng_program(wolng-vmd wolng_libvirt)
+elseif(APPLE)
+  wolng_program(wolng-vmd wolng_machines)
+endif()
