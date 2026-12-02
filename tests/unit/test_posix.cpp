@@ -1,0 +1,768 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#if !defined(_WIN32)
+
+#include "core/secret.hpp"
+#include "platform/console.hpp"
+#include "platform/host_hooks.hpp"
+#include "platform/posix/api.hpp"
+#include "platform/posix/file_store.hpp"
+#include "platform/posix/host_posix.hpp"
+#include "platform/posix/loop.hpp"
+#include "platform/posix/sockaddr.hpp"
+#include "unit/fakes.hpp"
+
+#include <gtest/gtest.h>
+
+#include <netinet/in.h>
+#include <sys/un.h>
+
+#include <cerrno>
+#include <cstdlib>
+#include <fstream>
+#include <thread>
+
+#if defined(__linux__)
+#include "platform/linux/api.hpp"
+#endif
+
+using namespace wolng;
+using namespace wolng::test;
+
+namespace {
+
+std::string make_temp_dir()
+{
+    char path[] = "/tmp/wolngXXXXXX";
+    const char* dir = mkdtemp(path);
+    return dir != nullptr ? dir : "";
+}
+
+int failing_open(const char*, int, ...)
+{
+    errno = EACCES;
+    return -1;
+}
+
+void write_text(const std::string& path, const std::string& text, mode_t mode = 0600)
+{
+    std::ofstream(path) << text;
+    chmod(path.c_str(), mode);
+}
+
+struct Posix : ::testing::Test {
+    PosixApi saved_posix = posix_api();
+#if defined(__linux__)
+    LinuxApi saved_linux = linux_api();
+#endif
+    std::string dir = make_temp_dir();
+
+    void TearDown() override
+    {
+        posix_api() = saved_posix;
+#if defined(__linux__)
+        linux_api() = saved_linux;
+#endif
+        std::system(("rm -rf " + dir).c_str());
+    }
+
+    static PosixLoop& posix(EventLoop& loop) { return static_cast<PosixLoop&>(loop); }
+
+    // Runs the loop until stop() or a 10 s watchdog.
+    static void run(EventLoop& loop)
+    {
+        const auto guard = loop.add_timer(std::chrono::seconds(10), [&loop] { loop.stop(); });
+        loop.run();
+        loop.cancel_timer(guard);
+    }
+};
+
+} // namespace
+
+TEST_F(Posix, LoopPostTimersAndFds)
+{
+    auto loop = make_event_loop();
+    std::vector<std::string> order;
+    std::thread([&] { loop->post([&] { order.push_back("posted"); }); }).join();
+    const auto canceled = loop->add_timer(std::chrono::milliseconds(5), [&] { order.push_back("canceled"); });
+    loop->cancel_timer(canceled);
+    loop->cancel_timer(9999);
+    loop->add_timer(std::chrono::milliseconds(0), [&] { order.push_back("zero"); });
+    loop->add_timer(std::chrono::milliseconds(1500), [&] {
+        order.push_back("timer");
+        loop->stop();
+    });
+    int fds[2];
+    ASSERT_EQ(pipe(fds), 0);
+    ASSERT_TRUE(posix(*loop).watch_fd(fds[0], [&] {
+        char c;
+        read(fds[0], &c, 1);
+        order.push_back("fd");
+        posix(*loop).unwatch_fd(fds[0]);
+    }));
+    write(fds[1], "x", 1);
+    run(*loop);
+    ASSERT_EQ(order.size(), 4U);
+    EXPECT_EQ(order.front(), "posted");
+    EXPECT_EQ(order.back(), "timer");
+    close(fds[0]);
+    close(fds[1]);
+}
+
+TEST_F(Posix, LoopProcessDirectoryAndSignals)
+{
+    auto loop = make_event_loop();
+    int events = 0;
+    const pid_t child = fork();
+    if (child == 0) {
+        _exit(0);
+    }
+    ASSERT_TRUE(posix(*loop).watch_exit(child, [&] {
+        waitpid(child, nullptr, 0);
+        ++events;
+        write_text(dir + "/file", "x");
+    }));
+    ASSERT_TRUE(posix(*loop).watch_directory(dir, [&] {
+        if (++events == 2) {
+            raise(SIGHUP);
+        }
+    }));
+    ASSERT_TRUE(posix(*loop).watch_signals({SIGHUP}, [&](int s) {
+        EXPECT_EQ(s, SIGHUP);
+        ++events;
+        loop->stop();
+    }));
+    run(*loop);
+    EXPECT_GE(events, 3);
+    EXPECT_FALSE(posix(*loop).watch_directory(dir + "/missing", [] {}));
+}
+
+#if defined(__linux__)
+TEST_F(Posix, LoopErrors)
+{
+    auto& api = linux_api();
+    api.epoll_create1 = [](int) { return -1; };
+    EXPECT_THROW(make_event_loop(), std::runtime_error);
+    api = saved_linux;
+
+    auto loop = make_event_loop();
+    api.timerfd_create = [](int, int) { return -1; };
+    EXPECT_THROW(loop->add_timer(std::chrono::milliseconds(1), [] {}), std::runtime_error);
+    api = saved_linux;
+    api.timerfd_settime = [](int, int, const itimerspec*, itimerspec*) { return -1; };
+    EXPECT_THROW(loop->add_timer(std::chrono::milliseconds(1), [] {}), std::runtime_error);
+    api = saved_linux;
+
+    api.pidfd_open = [](pid_t, unsigned int) {
+        errno = ENOSYS;
+        return -1;
+    };
+    EXPECT_FALSE(posix(*loop).watch_exit(1, [] {}));
+    api = saved_linux;
+    api.inotify_init1 = [](int) { return -1; };
+    EXPECT_FALSE(posix(*loop).watch_directory(dir, [] {}));
+    api = saved_linux;
+    api.pthread_sigmask = [](int, const sigset_t*, sigset_t*) { return EINVAL; };
+    EXPECT_FALSE(posix(*loop).watch_signals({SIGUSR1}, [](int) {}));
+    api = saved_linux;
+    api.signalfd = [](int, const sigset_t*, int) { return -1; };
+    EXPECT_FALSE(posix(*loop).watch_signals({SIGUSR1}, [](int) {}));
+    api = saved_linux;
+
+    api.epoll_ctl = [](int, int, int, epoll_event*) {
+        errno = EBADF;
+        return -1;
+    };
+    EXPECT_FALSE(posix(*loop).watch_fd(0, [] {}));
+    const pid_t child = fork();
+    if (child == 0) {
+        _exit(0);
+    }
+    EXPECT_FALSE(posix(*loop).watch_exit(child, [] {}));
+    waitpid(child, nullptr, 0);
+    EXPECT_FALSE(posix(*loop).watch_directory(dir, [] {}));
+    api = saved_linux;
+
+    static int waits = 0;
+    waits = 0;
+    api.epoll_wait = [](int, epoll_event*, int, int) {
+        errno = ++waits == 1 ? EINTR : EBADF;
+        return -1;
+    };
+    loop->run();
+    EXPECT_EQ(waits, 2);
+}
+#endif
+
+TEST_F(Posix, UdpRoundTrip)
+{
+    auto loop = make_event_loop();
+    std::vector<Datagram> got;
+    auto listener = make_udp_listener(*loop, [&](const Datagram& d) {
+        got.push_back(d);
+        if (got.size() == 3) {
+            loop->stop();
+        }
+    });
+    const std::uint16_t port = 47011;
+    ASSERT_TRUE(listener->open(port, Family::v4));
+    ASSERT_TRUE(listener->open(port, Family::v4));
+    ASSERT_TRUE(listener->open(port, Family::v6));
+    EXPECT_TRUE(listener->is_open(port, Family::v6));
+    auto sender = make_udp_sender();
+    const std::vector<std::uint8_t> data(102, 0xFF);
+    ASSERT_TRUE(sender->send(ipv4(127, 0, 0, 1), port, data, {}));
+    ASSERT_TRUE(sender->send(*parse_ip("::1"), port, data, {}));
+    ASSERT_TRUE(sender->send(ipv4(127, 0, 0, 1), port, std::vector<std::uint8_t>(3000, 1), {}));
+    run(*loop);
+    ASSERT_EQ(got.size(), 3U);
+    std::sort(got.begin(), got.end(), [](const Datagram& a, const Datagram& b) {
+        return std::make_pair(a.destination.family, a.payload.size()) <
+               std::make_pair(b.destination.family, b.payload.size());
+    });
+    EXPECT_EQ(got[0].payload, data);
+    EXPECT_EQ(got[0].destination, ipv4(127, 0, 0, 1));
+    EXPECT_NE(got[0].interface_index, 0U);
+    EXPECT_EQ(got[0].local_port, port);
+    EXPECT_TRUE(sender->is_own_port(got[0].source_port));
+    EXPECT_FALSE(sender->is_own_port(1));
+    EXPECT_EQ(got[1].payload.size(), 2049U);
+    EXPECT_EQ(got[2].destination.family, Family::v6);
+
+    // Same port again is a conflict (NET-4, no SO_REUSEADDR).
+    auto other = make_udp_listener(*loop, [](const Datagram&) {});
+    const auto busy = other->open(port, Family::v4);
+    ASSERT_FALSE(busy);
+    EXPECT_EQ(busy.error().id, "err_socket");
+    listener->close(port, Family::v4);
+    listener->close(port, Family::v4);
+    EXPECT_FALSE(listener->is_open(port, Family::v4));
+}
+
+TEST_F(Posix, UdpErrors)
+{
+    auto loop = make_event_loop();
+    auto listener = make_udp_listener(*loop, [](const Datagram&) {});
+    auto& api = posix_api();
+    api.socket = [](int, int, int) { return -1; };
+    EXPECT_FALSE(listener->open(47012, Family::v4));
+    auto sender = make_udp_sender();
+    EXPECT_FALSE(sender->send(ipv4(127, 0, 0, 1), 9, std::vector<std::uint8_t>(1), {}));
+    api = saved_posix;
+    api.setsockopt = [](int, int, int, const void*, socklen_t) { return -1; };
+    EXPECT_FALSE(listener->open(47012, Family::v4));
+    EXPECT_FALSE(listener->open(47012, Family::v6));
+    EXPECT_FALSE(sender->send(ipv4(127, 0, 0, 1), 9, std::vector<std::uint8_t>(1), {}));
+    api = saved_posix;
+    api.getsockname = [](int, sockaddr*, socklen_t*) { return -1; };
+    EXPECT_FALSE(sender->send(ipv4(127, 0, 0, 1), 9, std::vector<std::uint8_t>(1), {}));
+    api = saved_posix;
+    api.sendto = [](int, const void*, size_t, int, const sockaddr*, socklen_t) -> ssize_t { return -1; };
+    EXPECT_FALSE(sender->send(ipv4(127, 0, 0, 1), 9, std::vector<std::uint8_t>(1), {}));
+    api = saved_posix;
+    // A send socket bound to an interface (SO_BINDTODEVICE / IP_BOUND_IF).
+    EXPECT_TRUE(sender->send(ipv4(127, 0, 0, 1), 9, std::vector<std::uint8_t>(1), "lo"));
+    EXPECT_FALSE(sender->send(ipv4(127, 0, 0, 1), 9, std::vector<std::uint8_t>(1), "nosuchif0"));
+
+    // recvmsg error ends the receive loop.
+    std::vector<Datagram> got;
+    auto l2 = make_udp_listener(*loop, [&](const Datagram& d) { got.push_back(d); });
+    ASSERT_TRUE(l2->open(47013, Family::v4));
+    api.recvmsg = [](int, msghdr*, int) -> ssize_t { return -1; };
+    ASSERT_TRUE(sender->send(ipv4(127, 0, 0, 1), 47013, std::vector<std::uint8_t>(1), {}));
+    loop->add_timer(std::chrono::milliseconds(200), [&] { loop->stop(); });
+    loop->run();
+    EXPECT_TRUE(got.empty());
+}
+
+TEST_F(Posix, Resolve)
+{
+    const auto local = resolve_host("localhost");
+    ASSERT_TRUE(local);
+    EXPECT_EQ(*local, ipv4(127, 0, 0, 1));
+    posix_api().getaddrinfo = [](const char*, const char*, const addrinfo*, addrinfo**) { return EAI_NONAME; };
+    EXPECT_FALSE(resolve_host("x"));
+
+    // Only IPv6 and other families in the answer.
+    static sockaddr_in6 v6{};
+    static sockaddr_un unix_addr{};
+    static addrinfo second{};
+    static addrinfo first{};
+    v6.sin6_family = AF_INET6;
+    v6.sin6_addr.s6_addr[15] = 1;
+    unix_addr.sun_family = AF_UNIX;
+    second.ai_addr = reinterpret_cast<sockaddr*>(&v6);
+    first.ai_addr = reinterpret_cast<sockaddr*>(&unix_addr);
+    first.ai_next = &second;
+    auto& api = posix_api();
+    api.getaddrinfo = [](const char*, const char*, const addrinfo*, addrinfo** out) {
+        *out = &first;
+        return 0;
+    };
+    api.freeaddrinfo = [](addrinfo*) {};
+    EXPECT_EQ(*resolve_host("x"), *parse_ip("::1"));
+    first.ai_next = nullptr;
+    EXPECT_FALSE(resolve_host("x"));
+}
+
+TEST_F(Posix, FileStoreReadWriteAndWatch)
+{
+    FileStore store(dir, ProgramKind::relay, {}, geteuid());
+    EXPECT_EQ(store.describe(), dir + "/wolng-relay.conf");
+    EXPECT_TRUE(store.check_trust());
+    EXPECT_TRUE(store.read_config()->document.sections.empty());
+
+    const auto* general = find_section(ProgramKind::relay, "general");
+    const auto* mac = find_section(ProgramKind::relay, "mac");
+    ASSERT_TRUE(store.set_config(*general, "", *find_key(*general, "listen"), {"9", "10"}));
+    ASSERT_TRUE(store.set_config(*mac, "02:00:00:00:00:01", *find_key(*mac, "shutdown_delay"), {"5"}));
+    ASSERT_TRUE(store.set_config(*mac, "02-00-00-00-00-01", *find_key(*mac, "shutdown_delay"), {"6"}));
+    std::ifstream in(store.config_path());
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    EXPECT_EQ(text, "[general]\nlisten = 9\nlisten = 10\n\n[mac 02:00:00:00:00:01]\nshutdown_delay = 6\n");
+
+    TargetMap targets{{"host", TargetGrant{{1}, true}}};
+    ASSERT_TRUE(store.write_targets(targets));
+    KeyMap keys;
+    keys[1].secret = *parse_secret("MFRGGZDFMZTWQ2LK");
+    ASSERT_TRUE(store.write_keys(keys));
+    EXPECT_EQ(load_targets(store.read_targets()->document).targets, targets);
+    EXPECT_EQ(load_keys(store.read_keys()->document).keys.at(1).secret, keys[1].secret);
+    struct stat st {};
+    stat(store.keys_path().c_str(), &st);
+    EXPECT_EQ(st.st_mode & 0777, 0600U);
+    EXPECT_TRUE(store.check_trust());
+
+    auto loop = make_event_loop();
+    int changes = 0;
+    ASSERT_TRUE(store.watch(*loop, [&] {
+        ++changes;
+        loop->stop();
+    }));
+    loop->post([&] { (void)store.write_targets({}); });
+    run(*loop);
+    EXPECT_GE(changes, 1);
+
+    // A configuration file elsewhere is watched as well.
+    const std::string other = make_temp_dir();
+    FileStore elsewhere(dir, ProgramKind::relay, other + "/x.conf", geteuid());
+    EXPECT_TRUE(elsewhere.watch(*loop, [] {}));
+    std::system(("rm -rf " + other).c_str());
+}
+
+TEST_F(Posix, FileStoreTrust)
+{
+    FileStore store(dir, ProgramKind::hostd, {}, geteuid());
+    chmod(dir.c_str(), 0770);
+    EXPECT_EQ(store.check_trust().error().id, "err_not_trusted");
+    chmod(dir.c_str(), 0755);
+    EXPECT_TRUE(store.check_trust());
+    write_text(store.config_path(), "", 0644);
+    EXPECT_TRUE(store.check_trust());
+    write_text(store.config_path(), "", 0664);
+    EXPECT_FALSE(store.check_trust());
+    write_text(store.config_path(), "", 0600);
+    write_text(store.keys_path(), "", 0640);
+    EXPECT_FALSE(store.check_trust());
+    write_text(store.keys_path(), "", 0600);
+    symlink("/etc/passwd", store.targets_path().c_str());
+    EXPECT_FALSE(store.check_trust());
+    unlink(store.targets_path().c_str());
+    if (geteuid() == 0) {
+        write_text(store.targets_path(), "", 0600);
+        EXPECT_EQ(chown(store.targets_path().c_str(), 1000, 1000), 0);
+        EXPECT_FALSE(store.check_trust());
+    }
+    posix_api().lstat = [](const char*, struct stat*) {
+        errno = EACCES;
+        return -1;
+    };
+    EXPECT_EQ(store.check_trust().error().id, "err_file");
+}
+
+TEST_F(Posix, FileErrors)
+{
+    auto& api = posix_api();
+    FileStore store(dir + "/sub", ProgramKind::hostd, {}, geteuid());
+    api.mkdir = [](const char*, mode_t) {
+        errno = EACCES;
+        return -1;
+    };
+    EXPECT_FALSE(store.write_targets({}));
+    EXPECT_FALSE(store.write_keys({}));
+    EXPECT_FALSE(store.set_config(config_schema(ProgramKind::hostd)[0], "", config_schema(ProgramKind::hostd)[0].keys[0],
+                                  {"9"}));
+    auto loop = make_event_loop();
+    EXPECT_FALSE(store.watch(*loop, [] {}));
+    EXPECT_FALSE(write_private_file(dir + "/a/b.conf", "x"));
+    api = saved_posix;
+
+    const auto file = dir + "/f";
+    write_text(file, "abc");
+    api.open = failing_open;
+    EXPECT_FALSE(read_text_file(file));
+    EXPECT_FALSE(write_file_atomic(file, "x", 0600));
+    EXPECT_FALSE(read_private_file(file));
+    EXPECT_FALSE(store.read_config());
+    api = saved_posix;
+    api.read = [](int, void*, size_t) -> ssize_t { return -1; };
+    EXPECT_FALSE(read_text_file(file));
+    api = saved_posix;
+    api.write = [](int, const void*, size_t) -> ssize_t { return -1; };
+    EXPECT_FALSE(write_file_atomic(file, "x", 0600));
+    api = saved_posix;
+    api.fsync = [](int) { return -1; };
+    EXPECT_FALSE(write_file_atomic(file, "x", 0600));
+    api = saved_posix;
+    api.rename = [](const char*, const char*) { return -1; };
+    EXPECT_FALSE(write_file_atomic(file, "x", 0600));
+    api = saved_posix;
+    ASSERT_TRUE(write_file_atomic(file, "", 0600));
+    EXPECT_EQ(*read_text_file(file), "");
+}
+
+TEST_F(Posix, PrivateFile)
+{
+    const auto path = dir + "/cfg/wolng/wolng.conf";
+    EXPECT_EQ(*read_private_file(path), "");
+    ASSERT_TRUE(write_private_file(path, "[general]\n"));
+    EXPECT_EQ(*read_private_file(path), "[general]\n");
+    chmod(path.c_str(), 0644);
+    const auto insecure = read_private_file(path);
+    ASSERT_FALSE(insecure);
+    EXPECT_EQ(insecure.error().id, "err_insecure_file");
+    EXPECT_NE(insecure.error().args[1].find("chmod 600"), std::string::npos);
+}
+
+TEST_F(Posix, ConsoleHelpers)
+{
+    char a0[] = "prog";
+    char a1[] = "x";
+    char* argv[] = {a0, a1};
+    EXPECT_EQ(command_line_args(2, argv), (std::vector<std::string>{"x"}));
+    init_console();
+    setenv("HOME", "/home/u", 1);
+    unsetenv("XDG_CONFIG_HOME");
+#if defined(__APPLE__)
+    EXPECT_EQ(default_sender_config(), "/home/u/Library/Application Support/WOLng/wolng.conf");
+#else
+    EXPECT_EQ(default_sender_config(), "/home/u/.config/wolng/wolng.conf");
+    setenv("XDG_CONFIG_HOME", "/xdg", 1);
+    EXPECT_EQ(default_sender_config(), "/xdg/wolng/wolng.conf");
+    setenv("XDG_CONFIG_HOME", "relative", 1);
+    EXPECT_EQ(default_sender_config(), "/home/u/.config/wolng/wolng.conf");
+    unsetenv("XDG_CONFIG_HOME");
+    unsetenv("HOME");
+    EXPECT_EQ(default_sender_config(), "./.config/wolng/wolng.conf");
+#endif
+}
+
+TEST_F(Posix, AdminAndHostName)
+{
+    EXPECT_EQ(is_admin(), geteuid() == 0);
+    EXPECT_FALSE(host_name().empty());
+    posix_api().geteuid = [] { return static_cast<uid_t>(1000); };
+    EXPECT_FALSE(is_admin());
+    posix_api().gethostname = [](char*, size_t) { return -1; };
+    EXPECT_EQ(host_name(), "localhost");
+}
+
+TEST_F(Posix, ProcessRunner)
+{
+    auto loop = make_event_loop();
+    auto runner = make_process_runner(*loop);
+    std::vector<ProcessResult> results;
+    const auto collect = [&](ProcessResult r) {
+        results.push_back(std::move(r));
+        if (results.size() == 5) {
+            loop->stop();
+        }
+    };
+    runner->run({"/bin/echo", "hi"}, std::chrono::seconds(10), collect);
+    runner->run({"sh", "-c", "echo oops >&2; exit 3"}, std::chrono::seconds(10), collect);
+    runner->run({"/nonexistent/program"}, std::chrono::seconds(10), collect);
+    runner->run({"sh", "-c", "head -c 100000 /dev/zero"}, std::chrono::seconds(10), collect);
+    runner->run({"sleep", "10"}, std::chrono::seconds(1), collect);
+    run(*loop);
+    ASSERT_EQ(results.size(), 5U);
+    std::map<std::string, ProcessResult> by_kind;
+    for (auto& r : results) {
+        if (r.start_error) {
+            by_kind["error"] = r;
+        } else if (r.timed_out) {
+            by_kind["timeout"] = r;
+        } else if (r.exit_code == 3) {
+            by_kind["exit3"] = r;
+        } else if (r.out.size() > 100) {
+            by_kind["big"] = r;
+        } else {
+            by_kind["echo"] = r;
+        }
+    }
+    EXPECT_EQ(by_kind["echo"].out, "hi\n");
+    EXPECT_EQ(by_kind["exit3"].err, "oops\n");
+    EXPECT_EQ(by_kind["big"].out.size(), 64U * 1024U);
+    EXPECT_EQ(by_kind["timeout"].exit_code, 128 + SIGTERM);
+    EXPECT_EQ(by_kind["error"].start_error->id, "err_process_start");
+}
+
+TEST_F(Posix, ProcessRunnerKillAndFailures)
+{
+    auto loop = make_event_loop();
+    auto runner = make_process_runner(*loop);
+    std::optional<ProcessResult> result;
+    runner->run({"sh", "-c", "trap '' TERM; sleep 30"}, std::chrono::seconds(1), [&](ProcessResult r) {
+        result = std::move(r);
+        loop->stop();
+    });
+    run(*loop);
+    ASSERT_TRUE(result);
+    EXPECT_TRUE(result->timed_out);
+    EXPECT_EQ(result->exit_code, 128 + SIGKILL);
+
+    posix_api().pipe = [](int*) {
+        errno = EMFILE;
+        return -1;
+    };
+    result.reset();
+    runner->run({"/bin/true"}, std::chrono::seconds(1), [&](ProcessResult r) { result = std::move(r); });
+    loop->post([&] { loop->stop(); });
+    run(*loop);
+    ASSERT_TRUE(result);
+    EXPECT_TRUE(result->start_error);
+    posix_api() = saved_posix;
+
+#if defined(__linux__)
+    // Without an exit watch the child is reaped by waiting.
+    linux_api().pidfd_open = [](pid_t, unsigned int) { return -1; };
+    result.reset();
+    runner->run({"/bin/true"}, std::chrono::seconds(5), [&](ProcessResult r) { result = std::move(r); });
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result->exit_code, 0);
+#endif
+}
+
+TEST_F(Posix, HostHelpers)
+{
+    EXPECT_EQ(shutdown_when(0), "now");
+    EXPECT_EQ(shutdown_when(1), "+1");
+    EXPECT_EQ(shutdown_when(60), "+1");
+    EXPECT_EQ(shutdown_when(61), "+2");
+    ProcessResult r;
+    r.exit_code = 0;
+    EXPECT_TRUE(process_status("p", r));
+    r.exit_code = 1;
+    r.out = " out ";
+    EXPECT_EQ(process_status("p", r).error(), make_error("err_process_exit", {"p", "1", "out"}));
+    r.err = "err";
+    EXPECT_EQ(process_status("p", r).error().args[2], "err");
+    r.timed_out = true;
+    EXPECT_EQ(process_status("p", r).error().id, "err_process_timeout");
+    r.start_error = make_error("err_process_start", {"p", "x"});
+    EXPECT_EQ(process_status("p", r).error().id, "err_process_start");
+}
+
+#if defined(__linux__)
+TEST_F(Posix, LinuxHostControl)
+{
+    const auto script = dir + "/shutdown";
+    const auto log_file = dir + "/calls";
+    write_text(script, "#!/bin/sh\necho \"$@\" >> " + log_file + "\n[ \"$1\" = \"-c\" ] && exit 0\n[ \"$3\" = fail ] && exit 1\nexit 0\n",
+               0700);
+    const auto marker = dir + "/scheduled";
+    auto loop = make_event_loop();
+    auto runner = make_process_runner(*loop);
+    LinuxHostControl host(*runner, *loop, script, marker);
+    std::vector<std::string> results;
+    host.schedule(Action::shutdown, 90, "bye", [&](Status st) { results.push_back(st ? "ok" : "fail"); });
+    host.schedule(Action::restart, 0, "fail", [&](Status st) { results.push_back(st ? "ok" : "fail"); });
+    host.cancel([&](Expected<bool> r) { results.push_back(*r ? "canceled" : "none"); });
+    loop->add_timer(std::chrono::milliseconds(1500), [&] {
+        write_text(marker, "x");
+        host.cancel([&](Expected<bool> r) {
+            results.push_back(*r ? "canceled" : "none");
+            write_text(script, "#!/bin/sh\nexit 2\n", 0700);
+            host.cancel([&](Expected<bool> r2) {
+                results.push_back(r2 ? "?" : "error");
+                loop->stop();
+            });
+        });
+    });
+    run(*loop);
+    std::sort(results.begin(), results.end());
+    EXPECT_EQ(results, (std::vector<std::string>{"canceled", "error", "fail", "none", "ok"}));
+    std::ifstream in(log_file);
+    const std::string calls((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    EXPECT_NE(calls.find("-h +2 bye"), std::string::npos);
+    EXPECT_NE(calls.find("-r now fail"), std::string::npos);
+    EXPECT_NE(calls.find("-c"), std::string::npos);
+}
+#endif
+
+TEST_F(Posix, LoggingHostControl)
+{
+    FakeLoop loop;
+    CaptureSink sink;
+    Logger log(sink, Level::debug);
+    LoggingHostControl host(loop, log);
+    std::vector<std::string> r;
+    host.cancel([&](Expected<bool> x) { r.push_back(*x ? "y" : "n"); });
+    host.schedule(Action::shutdown, 5, "m", [&](Status st) { r.push_back(st ? "ok" : "x"); });
+    host.cancel([&](Expected<bool> x) { r.push_back(*x ? "y" : "n"); });
+    host.schedule(Action::restart, 0, "m", [&](Status) {});
+    host.cancel([&](Expected<bool> x) { r.push_back(*x ? "y" : "n"); });
+    loop.run_posted();
+    EXPECT_EQ(r, (std::vector<std::string>{"n", "ok", "y", "n"}));
+    EXPECT_EQ(sink.events[1].fields[0].value, "host_shutdown");
+}
+
+TEST_F(Posix, SockaddrHelpers)
+{
+    sockaddr_un u{};
+    u.sun_family = AF_UNIX;
+    IpAddress ip;
+    std::uint16_t port = 0;
+    EXPECT_FALSE(from_sockaddr(reinterpret_cast<sockaddr*>(&u), ip, port));
+    const auto a = to_sockaddr(*parse_ip("::1"), 9);
+    ASSERT_TRUE(from_sockaddr(a.get(), ip, port));
+    EXPECT_EQ(port, 9);
+    alignas(cmsghdr) char buffer[CMSG_SPACE(sizeof(int))] = {};
+    auto* c = reinterpret_cast<cmsghdr*>(buffer);
+    c->cmsg_level = SOL_SOCKET;
+    c->cmsg_type = SCM_RIGHTS;
+    Datagram d;
+    read_packet_info(*c, d);
+    EXPECT_EQ(d.interface_index, 0U);
+}
+
+TEST_F(Posix, NetworkMonitor)
+{
+    auto monitor = make_network_monitor();
+    const auto list = monitor->interfaces();
+    ASSERT_TRUE(list);
+    const auto lo = std::find_if(list->begin(), list->end(), [](const NetInterface& n) { return n.loopback; });
+    ASSERT_NE(lo, list->end());
+    EXPECT_NE(lo->index, 0U);
+    ASSERT_FALSE(lo->addresses.empty());
+    EXPECT_EQ(lo->addresses[0].prefix, 8);
+
+    auto loop = make_event_loop();
+    // The route socket is replaced by a pipe to trigger a change.
+    static int fds[2];
+    ASSERT_EQ(pipe(fds), 0);
+    fcntl(fds[0], F_SETFL, O_NONBLOCK);
+    auto& api = posix_api();
+    api.socket = [](int, int, int) { return fds[0]; };
+    api.bind = [](int, const sockaddr*, socklen_t) { return 0; };
+    int changes = 0;
+    ASSERT_TRUE(monitor->start(*loop, [&] {
+        ++changes;
+        loop->stop();
+    }));
+    api = saved_posix;
+    write(fds[1], "x", 1);
+    run(*loop);
+    EXPECT_EQ(changes, 1);
+    monitor->stop();
+    monitor->stop();
+    close(fds[1]);
+
+    api.socket = [](int, int, int) { return -1; };
+    EXPECT_FALSE(monitor->start(*loop, [] {}));
+    api = saved_posix;
+    api.bind = [](int, const sockaddr*, socklen_t) { return -1; };
+    EXPECT_FALSE(monitor->start(*loop, [] {}));
+    api = saved_posix;
+    api.getifaddrs = [](ifaddrs**) { return -1; };
+    EXPECT_FALSE(monitor->interfaces());
+}
+
+TEST_F(Posix, SystemGlue)
+{
+    // sd_notify to a test socket, abstract and path based.
+    const auto path = dir + "/notify";
+    const int fd = socket(AF_UNIX, SOCK_DGRAM, 0);
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    std::strcpy(addr.sun_path, path.c_str());
+    ASSERT_EQ(bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr), 0);
+    setenv("NOTIFY_SOCKET", path.c_str(), 1);
+    int rc = run_service(ProgramKind::hostd, [](ServiceHost& host) {
+        host.set_stop_handler([] {});
+        host.ready();
+        host.stopping();
+        return 4;
+    });
+    EXPECT_EQ(rc, 4);
+    char buffer[64] = {};
+    EXPECT_EQ(recv(fd, buffer, sizeof buffer, 0), 7);
+    EXPECT_STREQ(buffer, "READY=1");
+    close(fd);
+    setenv("NOTIFY_SOCKET", "@wolng-test-notify", 1);
+    run_service(ProgramKind::hostd, [](ServiceHost& host) {
+        host.ready();
+        return 0;
+    });
+    setenv("NOTIFY_SOCKET", std::string(200, 'x').c_str(), 1);
+    run_service(ProgramKind::hostd, [](ServiceHost& host) {
+        host.ready();
+        return 0;
+    });
+    unsetenv("NOTIFY_SOCKET");
+    run_service(ProgramKind::hostd, [](ServiceHost& host) {
+        host.ready();
+        return 0;
+    });
+    setenv("NOTIFY_SOCKET", path.c_str(), 1);
+    posix_api().socket = [](int, int, int) { return -1; };
+    run_service(ProgramKind::hostd, [](ServiceHost& host) {
+        host.ready();
+        return 0;
+    });
+    posix_api() = saved_posix;
+    unsetenv("NOTIFY_SOCKET");
+
+    ::testing::internal::CaptureStderr();
+    make_service_sink(ProgramKind::hostd)->write(Event{"started", Level::warn, {{"a", "b"}}});
+    make_console_sink()->write(Event{"stopped", Level::info, {}});
+    const auto text = ::testing::internal::GetCapturedStderr();
+    EXPECT_NE(text.find("<4>started a=b\n"), std::string::npos);
+    EXPECT_NE(text.find(" info stopped\n"), std::string::npos);
+
+    EXPECT_FALSE(make_translator()->lookup("err_usage"));
+
+    setenv("WOLNG_TEST_ROOT", dir.c_str(), 1);
+    EXPECT_EQ(make_service_store(ProgramKind::hostd)->describe(), dir + "/wolng-hostd.conf");
+    unsetenv("WOLNG_TEST_ROOT");
+#if defined(__linux__)
+    EXPECT_EQ(make_service_store(ProgramKind::hostd, "/x.conf")->describe(), "/x.conf");
+#endif
+
+    auto loop = make_event_loop();
+    auto runner = make_process_runner(*loop);
+    CaptureSink sink;
+    Logger log(sink);
+    EXPECT_NE(make_host_control(*loop, *runner, log), nullptr);
+
+    std::vector<std::string> got;
+    ASSERT_TRUE(install_stop_handlers(*loop, [&] {
+        got.push_back("stop");
+        loop->stop();
+    }, [&] { got.push_back("reload"); }));
+    raise(SIGHUP);
+    raise(SIGTERM);
+    run(*loop);
+    EXPECT_EQ(got, (std::vector<std::string>{"reload", "stop"}));
+}
+
+TEST_F(Posix, ClockAndWipe)
+{
+    EXPECT_GT(system_clock().unix_time(), 1700000000);
+    const auto a = system_clock().steady();
+    EXPECT_GE(system_clock().steady(), a);
+    IniDocument doc;
+    doc.add_section("key", "1").entries.push_back({"secret", "ABC", {}});
+    wipe(doc);
+    EXPECT_TRUE(doc.sections[0].entries[0].value.empty());
+}
+
+#endif

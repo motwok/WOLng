@@ -16,37 +16,41 @@
 #include <cstdio>
 #include <string>
 
+#include "platform/api_pointer.hpp"
+
 namespace wolng {
 
 // POSIX functions shared by Linux and macOS; tests replace entries to reach error paths.
 struct PosixApi {
-    decltype(&::socket) socket = &::socket;
-    decltype(&::bind) bind = &::bind;
-    decltype(&::setsockopt) setsockopt = &::setsockopt;
-    decltype(&::getsockname) getsockname = &::getsockname;
-    decltype(&::recvmsg) recvmsg = &::recvmsg;
-    decltype(&::sendto) sendto = &::sendto;
-    decltype(&::close) close = &::close;
-    decltype(&::open) open = &::open;
-    decltype(&::read) read = &::read;
-    decltype(&::write) write = &::write;
-    decltype(&::fstat) fstat = &::fstat;
-    decltype(&::lstat) lstat = &::lstat;
-    decltype(&::fsync) fsync = &::fsync;
-    decltype(&::rename) rename = &::rename;
-    decltype(&::unlink) unlink = &::unlink;
-    decltype(&::mkdir) mkdir = &::mkdir;
-    decltype(&::geteuid) geteuid = &::geteuid;
-    decltype(&::gethostname) gethostname = &::gethostname;
-    decltype(&::getaddrinfo) getaddrinfo = &::getaddrinfo;
-    decltype(&::getifaddrs) getifaddrs = &::getifaddrs;
-    decltype(&::if_nametoindex) if_nametoindex = &::if_nametoindex;
-    decltype(&::pipe) pipe = &::pipe;
-    decltype(&::fcntl) fcntl = &::fcntl;
-    decltype(&::posix_spawn) posix_spawn = &::posix_spawn;
-    decltype(&::posix_spawnp) posix_spawnp = &::posix_spawnp;
-    decltype(&::kill) kill = &::kill;
-    decltype(&::waitpid) waitpid = &::waitpid;
+    WOLNG_API_FN(socket);
+    WOLNG_API_FN(bind);
+    WOLNG_API_FN(setsockopt);
+    WOLNG_API_FN(getsockname);
+    WOLNG_API_FN(recvmsg);
+    WOLNG_API_FN(sendto);
+    WOLNG_API_FN(close);
+    WOLNG_API_FN(open);
+    WOLNG_API_FN(read);
+    WOLNG_API_FN(write);
+    WOLNG_API_FN(fstat);
+    WOLNG_API_FN(lstat);
+    WOLNG_API_FN(fsync);
+    WOLNG_API_FN(rename);
+    WOLNG_API_FN(unlink);
+    WOLNG_API_FN(mkdir);
+    WOLNG_API_FN(geteuid);
+    WOLNG_API_FN(gethostname);
+    WOLNG_API_FN(getaddrinfo);
+    WOLNG_API_FN(freeaddrinfo);
+    WOLNG_API_FN(getifaddrs);
+    WOLNG_API_FN(freeifaddrs);
+    WOLNG_API_FN(if_nametoindex);
+    WOLNG_API_FN(pipe);
+    WOLNG_API_FN(fcntl);
+    WOLNG_API_FN(posix_spawn);
+    WOLNG_API_FN(posix_spawnp);
+    WOLNG_API_FN(kill);
+    WOLNG_API_FN(waitpid);
 };
 
 PosixApi& posix_api();

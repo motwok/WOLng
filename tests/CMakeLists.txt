@@ -13,8 +13,10 @@ set(WOLNG_UNIT_TESTS
   unit/test_net.cpp
   unit/test_otp.cpp
   unit/test_packet.cpp
+  unit/test_posix.cpp
   unit/test_rate_limit.cpp
   unit/test_receiver.cpp
+  unit/test_relay.cpp
   unit/test_sender.cpp
   unit/test_service_cli.cpp
   unit/test_text.cpp
@@ -29,3 +31,10 @@ target_include_directories(wolng_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_definitions(wolng_tests PRIVATE WOLNG_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/vectors")
 wolng_target_settings(wolng_tests)
 add_test(NAME wolng_tests COMMAND wolng_tests)
+
+add_executable(wolng_integration_tests integration/test_integration.cpp)
+target_link_libraries(wolng_integration_tests PRIVATE wolng_platform GTest::gtest GTest::gtest_main)
+target_compile_definitions(wolng_integration_tests PRIVATE WOLNG_BIN_DIR="$<TARGET_FILE_DIR:wolng>")
+add_dependencies(wolng_integration_tests wolng wolng-hostd wolng-relay)
+wolng_target_settings(wolng_integration_tests)
+add_test(NAME wolng_integration_tests COMMAND wolng_integration_tests)

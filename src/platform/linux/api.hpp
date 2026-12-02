@@ -13,28 +13,30 @@
 #include <sys/timerfd.h>
 #include <unistd.h>
 
+#include "platform/api_pointer.hpp"
+
 namespace wolng {
 
 // Linux functions used by the platform layer; tests replace entries to reach error paths.
 struct LinuxApi {
-    decltype(&::EVP_MAC_fetch) EVP_MAC_fetch = &::EVP_MAC_fetch;
-    decltype(&::EVP_MAC_free) EVP_MAC_free = &::EVP_MAC_free;
-    decltype(&::EVP_MAC_CTX_new) EVP_MAC_CTX_new = &::EVP_MAC_CTX_new;
-    decltype(&::EVP_MAC_CTX_free) EVP_MAC_CTX_free = &::EVP_MAC_CTX_free;
-    decltype(&::EVP_MAC_init) EVP_MAC_init = &::EVP_MAC_init;
-    decltype(&::EVP_MAC_update) EVP_MAC_update = &::EVP_MAC_update;
-    decltype(&::EVP_MAC_final) EVP_MAC_final = &::EVP_MAC_final;
-    decltype(&::getrandom) getrandom = &::getrandom;
-    decltype(&::epoll_create1) epoll_create1 = &::epoll_create1;
-    decltype(&::epoll_ctl) epoll_ctl = &::epoll_ctl;
-    decltype(&::epoll_wait) epoll_wait = &::epoll_wait;
-    decltype(&::eventfd) eventfd = &::eventfd;
-    decltype(&::timerfd_create) timerfd_create = &::timerfd_create;
-    decltype(&::timerfd_settime) timerfd_settime = &::timerfd_settime;
-    decltype(&::inotify_init1) inotify_init1 = &::inotify_init1;
-    decltype(&::inotify_add_watch) inotify_add_watch = &::inotify_add_watch;
-    decltype(&::signalfd) signalfd = &::signalfd;
-    decltype(&::pthread_sigmask) pthread_sigmask = &::pthread_sigmask;
+    WOLNG_API_FN(EVP_MAC_fetch);
+    WOLNG_API_FN(EVP_MAC_free);
+    WOLNG_API_FN(EVP_MAC_CTX_new);
+    WOLNG_API_FN(EVP_MAC_CTX_free);
+    WOLNG_API_FN(EVP_MAC_init);
+    WOLNG_API_FN(EVP_MAC_update);
+    WOLNG_API_FN(EVP_MAC_final);
+    WOLNG_API_FN(getrandom);
+    WOLNG_API_FN(epoll_create1);
+    WOLNG_API_FN(epoll_ctl);
+    WOLNG_API_FN(epoll_wait);
+    WOLNG_API_FN(eventfd);
+    WOLNG_API_FN(timerfd_create);
+    WOLNG_API_FN(timerfd_settime);
+    WOLNG_API_FN(inotify_init1);
+    WOLNG_API_FN(inotify_add_watch);
+    WOLNG_API_FN(signalfd);
+    WOLNG_API_FN(pthread_sigmask);
     int (*pidfd_open)(pid_t pid, unsigned int flags) = [](pid_t pid, unsigned int flags) {
         return static_cast<int>(::syscall(SYS_pidfd_open, pid, flags));
     };

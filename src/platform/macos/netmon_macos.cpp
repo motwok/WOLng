@@ -64,7 +64,7 @@ public:
                 nic.addresses.push_back(ia);
             }
         }
-        freeifaddrs(list);
+        api.freeifaddrs(list);
         std::vector<NetInterface> out;
         for (auto& [name, nic] : by_name) {
             out.push_back(std::move(nic));

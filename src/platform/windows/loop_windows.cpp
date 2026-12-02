@@ -45,6 +45,12 @@ public:
 
     void run() override
     {
+        run_events();
+        stopped_ = false;
+    }
+
+    void run_events()
+    {
         OVERLAPPED_ENTRY entries[16];
         while (!stopped_) {
             ULONG n = 0;

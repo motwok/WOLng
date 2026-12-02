@@ -124,6 +124,10 @@ TEST_F(Cli, ConfigCheckShowSet)
     EXPECT_EQ(run({"config", "set", "mac", "02-00-00-00-00-06", "restart_delay", "6"}), 0);
     EXPECT_NE(store.config.find("[mac 02:00:00:00:00:06]\nrestart_delay = 6"), std::string::npos);
     EXPECT_EQ(run({"config", "set", "general", "listen", ""}), 0);
+    EXPECT_EQ(run({"config", "set", "relay", "protect_mode", "include"}), 0);
+    EXPECT_EQ(run({"config", "check"}), 1);
+    EXPECT_EQ(run({"config", "set", "relay", "protect", "02:00:00:00:00:01"}), 0);
+    EXPECT_EQ(run({"config", "check"}), 0);
     EXPECT_EQ(run({"config", "set", "general", "totp_window", "99"}), 1);
     EXPECT_NE(err.str().find("out of range"), std::string::npos);
     EXPECT_EQ(run({"config", "set", "general", "nope", "1"}), 1);

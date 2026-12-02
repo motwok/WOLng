@@ -52,6 +52,12 @@ public:
 
     void run() override
     {
+        run_events();
+        stopped_ = false;
+    }
+
+    void run_events()
+    {
         struct kevent events[16];
         while (!stopped_) {
             const int n = mac_api().kevent(kq_, nullptr, 0, events, 16, nullptr);

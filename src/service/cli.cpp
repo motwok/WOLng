@@ -255,11 +255,16 @@ private:
         for (const auto& v : values) {
             s.entries.push_back({key_name, v, "config set"});
         }
-        const auto result = load_config(check, env_.kind);
-        if (!result.errors.empty()) {
-            for (const auto& e : result.errors) {
+        // Only the value itself is checked here; rules across keys (protect_mode/protect) are checked
+        // by config check and on load, so the keys can be set in any order.
+        bool invalid = false;
+        for (const auto& e : load_config(check, env_.kind).errors) {
+            if (e.id != "err_cfg_protect_empty") {
                 print_error(e);
+                invalid = true;
             }
+        }
+        if (invalid) {
             return 1;
         }
         auto st = store->set_config(*section, arg_text, *key, values);

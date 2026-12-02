@@ -1,0 +1,303 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// End-to-end tests with the built programs over loopback (TST-2). Host actions are only logged
+// (WOLNG_TEST_HOOKS); the store lives in a test directory or HKCU test key (WOLNG_TEST_ROOT).
+
+#include "core/text.hpp"
+#include "platform/platform.hpp"
+
+#include <gtest/gtest.h>
+
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#if defined(_WIN32)
+#include <process.h>
+#else
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+#endif
+
+using namespace wolng;
+
+namespace {
+
+#if defined(_WIN32)
+const std::string exe = ".exe";
+#else
+const std::string exe;
+#endif
+
+void set_env(const std::string& name, const std::string& value)
+{
+#if defined(_WIN32)
+    _putenv_s(name.c_str(), value.c_str());
+#else
+    setenv(name.c_str(), value.c_str(), 1);
+#endif
+}
+
+void unset_env(const std::string& name)
+{
+#if defined(_WIN32)
+    _putenv_s(name.c_str(), "");
+#else
+    unsetenv(name.c_str());
+#endif
+}
+
+int process_id()
+{
+#if defined(_WIN32)
+    return _getpid();
+#else
+    return getpid();
+#endif
+}
+
+std::string bin(const std::string& name)
+{
+    return (std::filesystem::path(WOLNG_BIN_DIR) / (name + exe)).string();
+}
+
+struct Running {
+    std::optional<ProcessResult> result;
+};
+
+class Programs : public ::testing::Test {
+protected:
+    void SetUp() override
+    {
+        dir_ = std::filesystem::temp_directory_path() / ("wolng-it-" + std::to_string(process_id()));
+        std::filesystem::remove_all(dir_);
+        std::filesystem::create_directories(dir_);
+#if defined(_WIN32)
+        root_ = "WOLngIT" + std::to_string(process_id());
+        set_env("APPDATA", (dir_ / "appdata").string());
+#else
+        std::filesystem::permissions(dir_, std::filesystem::perms::owner_all);
+        root_ = (dir_ / "store").string();
+        std::filesystem::create_directories(root_);
+        std::filesystem::permissions(root_, std::filesystem::perms::owner_all);
+        set_env("HOME", (dir_ / "home").string());
+        unset_env("XDG_CONFIG_HOME");
+#endif
+        set_env("WOLNG_TEST_ROOT", root_);
+        unset_env("WOLNG_TEST_EXIT_AFTER_MS");
+    }
+
+    void TearDown() override
+    {
+#if defined(_WIN32)
+        run({"reg", "delete", "HKCU\\Software\\" + root_, "/f"});
+        run({"reg", "delete", "HKCU\\Software\\" + root_ + "B", "/f"});
+#endif
+        unset_env("WOLNG_TEST_ROOT");
+        std::error_code ec;
+        std::filesystem::remove_all(dir_, ec);
+    }
+
+    std::shared_ptr<Running> start(std::vector<std::string> argv)
+    {
+        auto r = std::make_shared<Running>();
+        runner_->run(argv, std::chrono::seconds(60), [this, r](ProcessResult result) {
+            r->result = std::move(result);
+            loop_->stop();
+        });
+        return r;
+    }
+
+    ProcessResult wait(const std::shared_ptr<Running>& r)
+    {
+        while (!r->result) {
+            loop_->run();
+        }
+        return *r->result;
+    }
+
+    ProcessResult run(std::vector<std::string> argv) { return wait(start(std::move(argv))); }
+
+    void pause(int ms)
+    {
+        bool done = false;
+        loop_->add_timer(std::chrono::milliseconds(ms), [&] {
+            done = true;
+            loop_->stop();
+        });
+        while (!done) {
+            loop_->run();
+        }
+    }
+
+    std::string key_of(const std::string& program, const std::string& id)
+    {
+        auto r = run({bin(program), "key", "show", id});
+        return std::string(trim(r.out));
+    }
+
+    std::unique_ptr<EventLoop> loop_ = make_event_loop();
+    std::unique_ptr<ProcessRunner> runner_ = make_process_runner(*loop_);
+    std::filesystem::path dir_;
+    std::string root_;
+};
+
+bool contains(const std::string& text, const std::string& part)
+{
+    return text.find(part) != std::string::npos;
+}
+
+} // namespace
+
+TEST_F(Programs, VersionAndHelp)
+{
+    for (const auto* p : {"wolng", "wolng-hostd", "wolng-relay"}) {
+        const auto v = run({bin(p), "version"});
+        EXPECT_EQ(v.exit_code, 0) << p;
+        EXPECT_TRUE(contains(v.out, std::string(p) + " ")) << v.out;
+        EXPECT_EQ(run({bin(p), "help"}).exit_code, 0);
+        EXPECT_EQ(run({bin(p), "--bogus"}).exit_code, 2);
+    }
+}
+
+TEST_F(Programs, SenderToHostService)
+{
+    ASSERT_EQ(run({bin("wolng-hostd"), "key", "generate", "5", "-comment", "it"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolng-hostd"), "target", "grant", "host", "5"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolng-hostd"), "config", "set", "general", "listen", "47100"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolng-hostd"), "config", "set", "host", "mac", "02:00:00:00:00:31"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolng-hostd"), "config", "set", "general", "log_level", "debug"}).exit_code, 0);
+    EXPECT_EQ(run({bin("wolng-hostd"), "config", "check"}).exit_code, 0);
+    const auto key = key_of("wolng-hostd", "5");
+    ASSERT_EQ(key.size(), 32U);
+    ASSERT_EQ(run({bin("wolng"), "key", "set", "5", key}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolng"), "target", "add", "self", "02:00:00:00:00:31", "127.0.0.1:47100", "-keyid", "5"})
+                  .exit_code,
+              0);
+
+    set_env("WOLNG_TEST_EXIT_AFTER_MS", "4000");
+    auto service = start({bin("wolng-hostd"), "run"});
+    unset_env("WOLNG_TEST_EXIT_AFTER_MS");
+    pause(1000);
+    EXPECT_EQ(run({bin("wolng"), "self", "-action", "shutdown"}).exit_code, 0);
+    EXPECT_EQ(run({bin("wolng"), "02:00:00:00:00:31", "[::1]:47100", "-keyid", "5"}).exit_code, 0);
+    EXPECT_EQ(run({bin("wolng"), "self", "-action", "stop"}).exit_code, 0);
+    EXPECT_EQ(run({bin("wolng"), "self", "-action", "shutdown-now"}).exit_code, 0);
+    EXPECT_EQ(run({bin("wolng"), "02:00:00:00:00:31", "127.0.0.1", "-port", "47100"}).exit_code, 0);
+    EXPECT_EQ(run({bin("wolng-hostd"), "config", "set", "host", "restart_delay", "0"}).exit_code, 0);
+    pause(1500);
+    EXPECT_EQ(run({bin("wolng"), "self", "-action", "restart"}).exit_code, 0);
+    const auto r = wait(service);
+    EXPECT_EQ(r.exit_code, 0) << r.err;
+    const auto& log = r.err;
+    EXPECT_TRUE(contains(log, " info started ")) << log;
+    EXPECT_TRUE(contains(log, "hook=host_shutdown delay=60")) << log;
+    EXPECT_TRUE(contains(log, "pending_scheduled")) << log;
+    EXPECT_TRUE(contains(log, "pending_canceled")) << log;
+    EXPECT_TRUE(contains(log, "reason=action_not_supported")) << log;
+    EXPECT_TRUE(contains(log, "reason=totp_required")) << log;
+    EXPECT_TRUE(contains(log, "config_reloaded sections=host")) << log;
+    EXPECT_TRUE(contains(log, "hook=host_restart delay=0")) << log;
+    EXPECT_TRUE(contains(log, " info stopped")) << log;
+}
+
+TEST_F(Programs, RelayChainToHostService)
+{
+    ASSERT_EQ(run({bin("wolng-hostd"), "key", "generate", "7"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolng-hostd"), "target", "grant", "host", "7"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolng-hostd"), "config", "set", "general", "listen", "47110"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolng-hostd"), "config", "set", "host", "mac", "02:00:00:00:00:41"}).exit_code, 0);
+    const auto key = key_of("wolng-hostd", "7");
+
+    // The relay shares the store root on Linux/macOS (one key file per host) and the registry root.
+    ASSERT_EQ(run({bin("wolng-relay"), "target", "grant", "02:00:00:00:00:41", "7"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolng-relay"), "config", "set", "general", "listen", "47111"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolng-relay"), "config", "set", "host", "mac", "02:00:00:00:00:42"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolng-relay"), "config", "set", "relay", "forward", "127.0.0.1:47110,127.0.0.1:47111"})
+                  .exit_code,
+              0);
+    ASSERT_EQ(run({bin("wolng-relay"), "config", "set", "relay", "protect_mode", "include"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolng-relay"), "config", "set", "relay", "protect", "02:00:00:00:00:41"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolng-relay"), "config", "set", "relay", "strip_password", "yes"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolng-relay"), "target", "start-without-totp", "host", "no"}).exit_code, 0);
+    EXPECT_EQ(run({bin("wolng-relay"), "config", "show"}).exit_code, 0);
+    EXPECT_EQ(run({bin("wolng-relay"), "target", "list"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolng"), "key", "set", "7", key}).exit_code, 0);
+
+    set_env("WOLNG_TEST_EXIT_AFTER_MS", "3500");
+    auto host = start({bin("wolng-hostd"), "run", "-log-level", "debug"});
+    auto relay = start({bin("wolng-relay"), "run", "-log-level", "debug"});
+    unset_env("WOLNG_TEST_EXIT_AFTER_MS");
+    pause(1000);
+    EXPECT_EQ(run({bin("wolng"), "02:00:00:00:00:41", "127.0.0.1:47111", "-keyid", "7", "-action", "shutdown"})
+                  .exit_code,
+              0);
+    EXPECT_EQ(run({bin("wolng"), "02:00:00:00:00:41", "127.0.0.1:47111", "-keyid", "7"}).exit_code, 0);
+    EXPECT_EQ(run({bin("wolng"), "02:00:00:00:00:41", "127.0.0.1:47111"}).exit_code, 0);
+    EXPECT_EQ(run({bin("wolng"), "02:00:00:00:00:99", "127.0.0.1:47111"}).exit_code, 0);
+    const auto h = wait(host);
+    const auto r = wait(relay);
+    EXPECT_TRUE(contains(r.err, "forwarded")) << r.err;
+    EXPECT_TRUE(contains(r.err, "verified=yes")) << r.err;
+    EXPECT_TRUE(contains(r.err, "size=102")) << r.err;
+    EXPECT_TRUE(contains(r.err, "reason=loop")) << r.err;
+    EXPECT_TRUE(contains(r.err, "reason=totp_required")) << r.err;
+    EXPECT_TRUE(contains(h.err, "pending_scheduled")) << h.err;
+    // The stripped start packet has no password; the host requires one.
+    EXPECT_TRUE(contains(h.err, "reason=totp_required")) << h.err;
+}
+
+TEST_F(Programs, StartFailures)
+{
+    ASSERT_EQ(run({bin("wolng-hostd"), "config", "set", "general", "listen", "47120"}).exit_code, 0);
+    set_env("WOLNG_TEST_EXIT_AFTER_MS", "500");
+    auto a = start({bin("wolng-hostd"), "run"});
+    pause(300);
+    // Second instance on the same port: no socket (NET-4), exit 1.
+    const auto b = run({bin("wolng-hostd"), "run"});
+    unset_env("WOLNG_TEST_EXIT_AFTER_MS");
+    EXPECT_EQ(b.exit_code, 1);
+    EXPECT_TRUE(contains(b.err, "listen_failed")) << b.err;
+    EXPECT_EQ(wait(a).exit_code, 0);
+#if !defined(_WIN32)
+    std::ofstream(root_ + "/wolng-hostd.conf") << "[general]\nlisten = nonsense\n";
+    std::filesystem::permissions(root_ + "/wolng-hostd.conf",
+                                 std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+    const auto c = run({bin("wolng-hostd"), "run"});
+    EXPECT_EQ(c.exit_code, 1);
+    EXPECT_TRUE(contains(c.err, "config_invalid")) << c.err;
+    EXPECT_EQ(run({bin("wolng-hostd"), "config", "check"}).exit_code, 1);
+#endif
+}
+
+TEST_F(Programs, ServiceMode)
+{
+#if defined(_WIN32)
+    const auto r = run({bin("wolng-hostd"), "service"});
+    EXPECT_EQ(r.exit_code, 1);
+    EXPECT_TRUE(contains(r.err, "1063")) << r.err;
+#else
+    ASSERT_EQ(run({bin("wolng-hostd"), "config", "set", "general", "listen", "47130"}).exit_code, 0);
+    const auto path = (dir_ / "notify").string();
+    const int fd = socket(AF_UNIX, SOCK_DGRAM, 0);
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    std::snprintf(addr.sun_path, sizeof addr.sun_path, "%s", path.c_str());
+    ASSERT_EQ(bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr), 0);
+    set_env("NOTIFY_SOCKET", path);
+    set_env("WOLNG_TEST_EXIT_AFTER_MS", "500");
+    const auto r = run({bin("wolng-hostd"), "service"});
+    unset_env("NOTIFY_SOCKET");
+    unset_env("WOLNG_TEST_EXIT_AFTER_MS");
+    EXPECT_EQ(r.exit_code, 0) << r.err;
+    EXPECT_TRUE(contains(r.err, "<6>started")) << r.err;
+    char buffer[32] = {};
+    EXPECT_EQ(recv(fd, buffer, sizeof buffer, MSG_DONTWAIT), 7);
+    EXPECT_STREQ(buffer, "READY=1");
+    close(fd);
+#endif
+}

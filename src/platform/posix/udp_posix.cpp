@@ -249,7 +249,7 @@ Expected<IpAddress> resolve_host(const std::string& host)
             slot = ip;
         }
     }
-    freeaddrinfo(list);
+    posix_api().freeaddrinfo(list);
     if (v4) {
         return *v4;
     }

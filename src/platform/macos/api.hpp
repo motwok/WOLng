@@ -7,15 +7,17 @@
 #include <sys/event.h>
 #include <sys/types.h>
 
+#include "platform/api_pointer.hpp"
+
 namespace wolng {
 
 // macOS functions used by the platform layer; tests replace entries to reach error paths.
 struct MacApi {
-    decltype(&::kqueue) kqueue = &::kqueue;
-    decltype(&::kevent) kevent = &::kevent;
-    decltype(&::SecRandomCopyBytes) SecRandomCopyBytes = &::SecRandomCopyBytes;
-    decltype(&::proc_listallpids) proc_listallpids = &::proc_listallpids;
-    decltype(&::proc_pidpath) proc_pidpath = &::proc_pidpath;
+    WOLNG_API_FN(kqueue);
+    WOLNG_API_FN(kevent);
+    WOLNG_API_FN(SecRandomCopyBytes);
+    WOLNG_API_FN(proc_listallpids);
+    WOLNG_API_FN(proc_pidpath);
 };
 
 MacApi& mac_api();

@@ -45,6 +45,12 @@ public:
 
     void run() override
     {
+        run_events();
+        stopped_ = false;
+    }
+
+    void run_events()
+    {
         epoll_event events[16];
         while (!stopped_) {
             const int n = linux_api().epoll_wait(ep_, events, 16, -1);

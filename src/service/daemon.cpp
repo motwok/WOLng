@@ -53,6 +53,12 @@ int run_daemon(ProgramKind kind, const RunOptions& options, bool service_mode, c
         if (service != nullptr) {
             service->ready();
         }
+#if defined(WOLNG_TEST_HOOKS)
+        // Integration tests end the service cleanly so that coverage data is written.
+        if (const char* ms = std::getenv("WOLNG_TEST_EXIT_AFTER_MS")) {
+            loop->add_timer(std::chrono::milliseconds(std::atoi(ms)), [loop_ptr] { loop_ptr->stop(); });
+        }
+#endif
         loop->run();
         if (service != nullptr) {
             service->stopping();
