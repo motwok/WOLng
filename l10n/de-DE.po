@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# WOLng messages, de-DE. Placeholders: {1}, {2}, ...
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: de_DE\n"
+
+msgid "err_ini_bad_section"
+msgstr "{1}: ungültige Abschnittsüberschrift"
+
+msgid "err_ini_bad_line"
+msgstr "{1}: erwartet wird \"Schlüssel = Wert\""
+
+msgid "err_ini_outside_section"
+msgstr "{1}: Eintrag außerhalb eines Abschnitts"
+
+msgid "err_cfg_unknown_section"
+msgstr "{1}: unbekannter Abschnitt [{2}]"
+
+msgid "err_cfg_unexpected_arg"
+msgstr "{1}: Abschnitt [{2}] hat kein Argument"
+
+msgid "err_cfg_bad_arg"
+msgstr "{1}: ungültiges Argument im Abschnitt [{2} {3}]"
+
+msgid "err_cfg_duplicate_section"
+msgstr "{1}: Abschnitt [{2}] kommt mehrfach vor"
+
+msgid "err_cfg_out_of_range"
+msgstr "{1}: {2} = {3} liegt außerhalb des Bereichs ({4} bis {5})"
+
+msgid "err_cfg_bad_value"
+msgstr "{1}: ungültiger Wert für {2}: {3}"
+
+msgid "err_cfg_unknown_key"
+msgstr "{1}: unbekannter Schlüssel {3} im Abschnitt [{2}]"
+
+msgid "err_cfg_duplicate_key"
+msgstr "{1}: {2} ist mehrfach gesetzt"
+
+msgid "err_cfg_duplicate_host_mac"
+msgstr "[host] mac {1} steht mehrfach in der Liste"
+
+msgid "err_cfg_protect_empty"
+msgstr "[relay] protect_mode = include braucht mindestens einen protect-Eintrag"
+
+msgid "err_key_bad_base32"
+msgstr "Der Schlüssel ist kein gültiges Base32."
+
+msgid "err_key_bad_length"
+msgstr "Der Schlüssel muss {1} bis {2} Byte lang sein."
+
+msgid "err_store_bad_section"
+msgstr "{1}: ungültiger Abschnitt"
+
+msgid "err_store_duplicate_section"
+msgstr "{1}: Abschnitt kommt mehrfach vor"
+
+msgid "err_store_bad_value"
+msgstr "{1}: ungültiger Wert für {2}"
+
+msgid "err_store_unknown_key"
+msgstr "{1}: unbekannter Schlüssel {2}"
+
+msgid "err_store_missing_secret"
+msgstr "{1}: secret fehlt"

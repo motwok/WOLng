@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# WOLng messages, en-US (source catalog). Placeholders: {1}, {2}, ...
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en_US\n"
+
+msgid "err_ini_bad_section"
+msgstr "{1}: invalid section header"
+
+msgid "err_ini_bad_line"
+msgstr "{1}: expected \"key = value\""
+
+msgid "err_ini_outside_section"
+msgstr "{1}: entry outside of a section"
+
+msgid "err_cfg_unknown_section"
+msgstr "{1}: unknown section [{2}]"
+
+msgid "err_cfg_unexpected_arg"
+msgstr "{1}: section [{2}] takes no argument"
+
+msgid "err_cfg_bad_arg"
+msgstr "{1}: invalid argument in section [{2} {3}]"
+
+msgid "err_cfg_duplicate_section"
+msgstr "{1}: section [{2}] appears more than once"
+
+msgid "err_cfg_out_of_range"
+msgstr "{1}: {2} = {3} is out of range ({4} to {5})"
+
+msgid "err_cfg_bad_value"
+msgstr "{1}: invalid value for {2}: {3}"
+
+msgid "err_cfg_unknown_key"
+msgstr "{1}: unknown key {3} in section [{2}]"
+
+msgid "err_cfg_duplicate_key"
+msgstr "{1}: {2} is set more than once"
+
+msgid "err_cfg_duplicate_host_mac"
+msgstr "[host] mac {1} is listed more than once"
+
+msgid "err_cfg_protect_empty"
+msgstr "[relay] protect_mode = include needs at least one protect entry"
+
+msgid "err_key_bad_base32"
+msgstr "The key is not valid Base32."
+
+msgid "err_key_bad_length"
+msgstr "The key must have {1} to {2} bytes."
+
+msgid "err_store_bad_section"
+msgstr "{1}: invalid section"
+
+msgid "err_store_duplicate_section"
+msgstr "{1}: section appears more than once"
+
+msgid "err_store_bad_value"
+msgstr "{1}: invalid value for {2}"
+
+msgid "err_store_unknown_key"
+msgstr "{1}: unknown key {2}"
+
+msgid "err_store_missing_secret"
+msgstr "{1}: secret is missing"

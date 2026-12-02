@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#include "core/text.hpp"
+
+namespace wolng {
+
+namespace {
+
+bool is_space(char c)
+{
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f';
+}
+
+char lower(char c)
+{
+    return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+}
+
+char upper(char c)
+{
+    return (c >= 'a' && c <= 'z') ? static_cast<char>(c - 'a' + 'A') : c;
+}
+
+} // namespace
+
+std::string_view trim(std::string_view s)
+{
+    while (!s.empty() && is_space(s.front())) {
+        s.remove_prefix(1);
+    }
+    while (!s.empty() && is_space(s.back())) {
+        s.remove_suffix(1);
+    }
+    return s;
+}
+
+std::string to_lower(std::string_view s)
+{
+    std::string out(s);
+    for (char& c : out) {
+        c = lower(c);
+    }
+    return out;
+}
+
+std::string to_upper(std::string_view s)
+{
+    std::string out(s);
+    for (char& c : out) {
+        c = upper(c);
+    }
+    return out;
+}
+
+bool iequals(std::string_view a, std::string_view b)
+{
+    if (a.size() != b.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (lower(a[i]) != lower(b[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::vector<std::string> split(std::string_view s, char sep)
+{
+    std::vector<std::string> out;
+    std::size_t start = 0;
+    std::size_t pos = s.find(sep);
+    while (pos != std::string_view::npos) {
+        out.emplace_back(s.substr(start, pos - start));
+        start = pos + 1;
+        pos = s.find(sep, start);
+    }
+    out.emplace_back(s.substr(start));
+    return out;
+}
+
+bool starts_with(std::string_view s, std::string_view prefix)
+{
+    return s.substr(0, prefix.size()) == prefix;
+}
+
+std::string join(const std::vector<std::string>& parts, std::string_view sep)
+{
+    std::string out;
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        if (i != 0) {
+            out += sep;
+        }
+        out += parts[i];
+    }
+    return out;
+}
+
+std::optional<std::uint64_t> parse_uint(std::string_view s, std::uint64_t max)
+{
+    if (s.empty()) {
+        return std::nullopt;
+    }
+    std::uint64_t value = 0;
+    for (char c : s) {
+        if (c < '0' || c > '9') {
+            return std::nullopt;
+        }
+        const auto digit = static_cast<std::uint64_t>(c - '0');
+        if (value > (max - digit) / 10) {
+            return std::nullopt;
+        }
+        value = value * 10 + digit;
+    }
+    return value;
+}
+
+std::optional<bool> parse_bool(std::string_view s)
+{
+    if (iequals(s, "yes") || iequals(s, "true") || s == "1") {
+        return true;
+    }
+    if (iequals(s, "no") || iequals(s, "false") || s == "0") {
+        return false;
+    }
+    return std::nullopt;
+}
+
+std::string hex_byte(std::uint8_t b)
+{
+    static constexpr char digits[] = "0123456789ABCDEF";
+    return {digits[b >> 4], digits[b & 0x0F]};
+}
+
+} // namespace wolng
