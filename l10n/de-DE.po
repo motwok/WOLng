@@ -208,3 +208,21 @@ msgstr "Kein Docker-Container für {1}."
 
 msgid "err_docker_stack"
 msgstr "Container fehlgeschlagen ({1}): {2}"
+
+msgid "err_hyperv_missing"
+msgstr "Hyper-V ist nicht installiert."
+
+msgid "err_hyperv_vm"
+msgstr "Hyper-V-VM {1} nicht gefunden."
+
+msgid "err_hyperv_return"
+msgstr "Hyper-V-Methode {1} lieferte {2}."
+
+msgid "err_hyperv_job"
+msgstr "Hyper-V-Auftrag {1} fehlgeschlagen ({2}): {3}"
+
+msgid "err_hyperv_no_shutdown"
+msgstr "VM {1} hat keinen laufenden Dienst zum Herunterfahren."
+
+msgid "err_wmi"
+msgstr "WMI-Fehler in {1}: {2}"
