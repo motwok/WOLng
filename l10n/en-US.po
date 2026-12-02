@@ -145,3 +145,15 @@ msgstr "Usage: {1} <command>\n\n  run [-config <file>] [-log-level debug|info|wa
 
 msgid "help_sender"
 msgstr "Usage: wolng <name|MAC> [<address>[:<port>]] [-action start|shutdown|shutdown-now|stop|reset|restart]\n             [-config <file>] [-keyid <key-id>] [-key <base32>|-] [-code <6 digits>] [-port <port>]\n       wolng key generate|set|show|delete|list ...\n       wolng target add <name> <MAC> [<address>[:<port>]] [-keyid <key-id>]\n       wolng target remove <name>\n       wolng target list\n       wolng version\n       wolng help"
+
+msgid "err_registry"
+msgstr "{1} {2} failed: {3}"
+
+msgid "err_registry_type"
+msgstr "{1}: wrong registry value type"
+
+msgid "err_registry_decrypt"
+msgstr "{1}: the key cannot be decrypted"
+
+msgid "err_service_console"
+msgstr "This program is started by the service manager; use \"run\" on the console ({1})."

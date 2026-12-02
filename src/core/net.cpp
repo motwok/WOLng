@@ -375,9 +375,9 @@ std::optional<ForwardEntry> parse_forward(std::string_view text)
     std::string_view dest = entry.text;
     const auto at = dest.find('@');
     if (at != std::string_view::npos) {
-        entry.interface = std::string(trim(dest.substr(at + 1)));
+        entry.iface = std::string(trim(dest.substr(at + 1)));
         dest = trim(dest.substr(0, at));
-        if (entry.interface.empty()) {
+        if (entry.iface.empty()) {
             return std::nullopt;
         }
     }

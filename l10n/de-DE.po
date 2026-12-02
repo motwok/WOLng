@@ -145,3 +145,15 @@ msgstr "Aufruf: {1} <Befehl>\n\n  run [-config <Datei>] [-log-level debug|info|w
 
 msgid "help_sender"
 msgstr "Aufruf: wolng <Name|MAC> [<Adresse>[:<Port>]] [-action start|shutdown|shutdown-now|stop|reset|restart]\n              [-config <Datei>] [-keyid <Key-ID>] [-key <Base32>|-] [-code <6 Ziffern>] [-port <Port>]\n       wolng key generate|set|show|delete|list ...\n       wolng target add <Name> <MAC> [<Adresse>[:<Port>]] [-keyid <Key-ID>]\n       wolng target remove <Name>\n       wolng target list\n       wolng version\n       wolng help"
+
+msgid "err_registry"
+msgstr "{1} {2} fehlgeschlagen: {3}"
+
+msgid "err_registry_type"
+msgstr "{1}: falscher Typ des Registry-Werts"
+
+msgid "err_registry_decrypt"
+msgstr "{1}: der Schlüssel lässt sich nicht entschlüsseln"
+
+msgid "err_service_console"
+msgstr "Dieses Programm startet der Dienstverwalter; auf der Konsole \"run\" verwenden ({1})."

@@ -67,10 +67,10 @@ inline bool from_sockaddr(const sockaddr* sa, IpAddress& ip, std::uint16_t& port
     return false;
 }
 
-// Destination address and interface from IP_PKTINFO / IPV6_PKTINFO (OS-specific).
+// Destination address and iface from IP_PKTINFO / IPV6_PKTINFO (OS-specific).
 void read_packet_info(const cmsghdr& c, Datagram& d);
 
 // SO_BINDTODEVICE (Linux) / IP_BOUND_IF (macOS); returns 0 or -1 with errno.
-int bind_to_interface(int fd, Family family, const std::string& interface);
+int bind_to_interface(int fd, Family family, const std::string& iface);
 
 } // namespace wolng

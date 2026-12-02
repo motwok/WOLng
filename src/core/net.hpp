@@ -33,7 +33,7 @@ struct Cidr {
 
 std::optional<Cidr> parse_cidr(std::string_view text);
 
-// Directed broadcast address of an interface address with the given prefix length (IPv4 only).
+// Directed broadcast address of an iface address with the given prefix length (IPv4 only).
 IpAddress directed_broadcast(const IpAddress& address, std::uint8_t prefix);
 
 // NET-1 binding of a listen entry.
@@ -52,7 +52,7 @@ struct ListenEntry {
     std::string text;
 };
 
-// "<port>" or "<port> @ <address|interface|ifindex|cidr>"
+// "<port>" or "<port> @ <address|iface|ifindex|cidr>"
 std::optional<ListenEntry> parse_listen(std::string_view text);
 
 struct HostPort {
@@ -68,11 +68,11 @@ std::optional<HostPort> parse_address(std::string_view text);
 
 struct ForwardEntry {
     HostPort destination; // port always set
-    std::string interface;
+    std::string iface;
     std::string text;
 };
 
-// RL-1: "<IPv4>:<port>", "[<IPv6>]:<port>" or "<host>:<port>", optional "@ <interface>".
+// RL-1: "<IPv4>:<port>", "[<IPv6>]:<port>" or "<host>:<port>", optional "@ <iface>".
 std::optional<ForwardEntry> parse_forward(std::string_view text);
 
 std::optional<std::uint16_t> parse_port(std::string_view text);

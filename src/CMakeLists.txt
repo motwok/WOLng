@@ -27,9 +27,18 @@ wolng_target_settings(wolng_core)
 
 if(WIN32)
   add_library(wolng_platform STATIC
+    platform/common.cpp
+    platform/host_hooks.cpp
     platform/windows/api.cpp
-    platform/windows/crypto_windows.cpp)
-  target_link_libraries(wolng_platform PUBLIC wolng_core bcrypt ws2_32 iphlpapi)
+    platform/windows/crypto_windows.cpp
+    platform/windows/host_windows.cpp
+    platform/windows/loop_windows.cpp
+    platform/windows/netmon_windows.cpp
+    platform/windows/process_windows.cpp
+    platform/windows/registry_store.cpp
+    platform/windows/system_windows.cpp
+    platform/windows/udp_windows.cpp)
+  target_link_libraries(wolng_platform PUBLIC wolng_core bcrypt ws2_32 iphlpapi crypt32 shell32 ole32 advapi32)
 elseif(APPLE)
   add_library(wolng_platform STATIC
     platform/macos/api.cpp

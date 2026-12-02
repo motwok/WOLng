@@ -194,7 +194,7 @@ void Relay::send_to(const ForwardEntry& target, std::vector<std::uint8_t> payloa
 void Relay::send_now(const IpAddress& ip, const ForwardEntry& target, const std::vector<std::uint8_t>& payload,
                      Event event, Logger& log)
 {
-    auto st = sender_->send(ip, *target.destination.port, payload, target.interface);
+    auto st = sender_->send(ip, *target.destination.port, payload, target.iface);
     if (!st) {
         event.name = "forward_failed";
         event.level = Level::error;

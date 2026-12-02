@@ -74,9 +74,9 @@ std::unique_ptr<UdpListener> make_udp_listener(EventLoop& loop, std::function<vo
 class UdpSender {
 public:
     virtual ~UdpSender() = default;
-    // interface: empty or a name/index for IP_BOUND_IF / SO_BINDTODEVICE / IP_UNICAST_IF.
+    // iface: empty or a name/index for IP_BOUND_IF / SO_BINDTODEVICE / IP_UNICAST_IF.
     virtual Status send(const IpAddress& destination, std::uint16_t port, std::span<const std::uint8_t> payload,
-                        const std::string& interface) = 0;
+                        const std::string& iface) = 0;
     virtual bool is_own_port(std::uint16_t port) const = 0;
 };
 
@@ -104,7 +104,7 @@ class NetworkMonitor {
 public:
     virtual ~NetworkMonitor() = default;
     virtual Expected<std::vector<NetInterface>> interfaces() = 0;
-    // Calls on_change on the loop thread after interface or address changes.
+    // Calls on_change on the loop thread after iface or address changes.
     virtual Status start(EventLoop& loop, std::function<void()> on_change) = 0;
     virtual void stop() = 0;
 };

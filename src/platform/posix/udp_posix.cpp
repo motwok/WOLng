@@ -144,9 +144,9 @@ public:
     }
 
     Status send(const IpAddress& destination, std::uint16_t port, std::span<const std::uint8_t> payload,
-                const std::string& interface) override
+                const std::string& iface) override
     {
-        auto fd = socket_for(destination.family, interface);
+        auto fd = socket_for(destination.family, iface);
         if (!fd) {
             return fd.error();
         }
@@ -173,9 +173,9 @@ private:
         std::uint16_t port = 0;
     };
 
-    Expected<int> socket_for(Family family, const std::string& interface)
+    Expected<int> socket_for(Family family, const std::string& iface)
     {
-        const auto key = std::make_pair(family, interface);
+        const auto key = std::make_pair(family, iface);
         const auto it = sockets_.find(key);
         if (it != sockets_.end()) {
             return it->second.fd;
@@ -188,8 +188,8 @@ private:
         api.fcntl(fd, F_SETFD, FD_CLOEXEC);
         const int one = 1;
         int rc = family == Family::v4 ? api.setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &one, sizeof one) : 0;
-        if (rc == 0 && !interface.empty()) {
-            rc = bind_to_interface(fd, family, interface);
+        if (rc == 0 && !iface.empty()) {
+            rc = bind_to_interface(fd, family, iface);
         }
         SockAddr addr = wildcard_address(family, 0);
         if (rc == 0) {
@@ -202,7 +202,7 @@ private:
         if (rc != 0) {
             const int error = errno;
             api.close(fd);
-            return make_error("err_send_socket", {interface.empty() ? "-" : interface, errno_text(error)});
+            return make_error("err_send_socket", {iface.empty() ? "-" : iface, errno_text(error)});
         }
         IpAddress ignored;
         std::uint16_t local_port = 0;

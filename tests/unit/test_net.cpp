@@ -174,11 +174,11 @@ TEST(Net, Forward)
     auto f = parse_forward("192.168.20.255:9");
     ASSERT_TRUE(f);
     EXPECT_EQ(f->destination.port, 9);
-    EXPECT_TRUE(f->interface.empty());
+    EXPECT_TRUE(f->iface.empty());
 
     f = parse_forward("[2001:db8::5]:9 @ eth1");
     ASSERT_TRUE(f);
-    EXPECT_EQ(f->interface, "eth1");
+    EXPECT_EQ(f->iface, "eth1");
     EXPECT_EQ(f->text, "[2001:db8::5]:9 @ eth1");
 
     f = parse_forward("relay.example:4009");
