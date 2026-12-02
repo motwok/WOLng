@@ -3,6 +3,10 @@
 
 #include "core/text.hpp"
 
+#if defined(_WIN32)
+#include "platform/windows/api.hpp"
+#endif
+
 #include <algorithm>
 
 namespace wolng {
@@ -17,6 +21,9 @@ constexpr std::int64_t suspended = 32769;
 
 constexpr std::int64_t job_started = 4096;
 constexpr std::int64_t job_completed = 7;
+
+constexpr std::int64_t status_ok = 2;
+constexpr std::int64_t status_degraded = 3;
 
 // VM ids are GUIDs; anything else never reaches a WQL string.
 bool valid_id(const std::string& id)
@@ -38,7 +45,13 @@ std::string WmiObject::text(const std::string& name) const
 std::optional<std::int64_t> WmiObject::number(const std::string& name) const
 {
     const auto it = props.find(name);
-    if (it == props.end() || !std::holds_alternative<std::int64_t>(it->second)) {
+    if (it == props.end()) {
+        return std::nullopt;
+    }
+    if (const auto* list = std::get_if<std::vector<std::int64_t>>(&it->second)) {
+        return list->empty() ? std::nullopt : std::optional<std::int64_t>(list->front());
+    }
+    if (!std::holds_alternative<std::int64_t>(it->second)) {
         return std::nullopt;
     }
     return std::get<std::int64_t>(it->second);
@@ -204,7 +217,10 @@ Outcome HyperVBackend::perform(const Machine& machine, Action action)
     if (!components) {
         return Outcome::failed(components.error());
     }
-    if (components->empty() || components->front().number("EnabledState").value_or(0) != running) {
+    // EnabledState says the service is on; OperationalStatus whether the guest answers.
+    const auto guest = components->empty() ? 0 : components->front().number("OperationalStatus").value_or(0);
+    if (components->empty() || components->front().number("EnabledState").value_or(0) != running ||
+        (guest != status_ok && guest != status_degraded)) {
         return Outcome::failed(make_error("err_hyperv_no_shutdown", {machine.name}), "no_shutdown_component");
     }
     const std::string method = action == Action::restart ? "InitiateReboot" : "InitiateShutdown";
@@ -226,12 +242,31 @@ Expected<std::string> HyperVBackend::state(const Machine& machine)
 }
 
 #if defined(_WIN32)
+Expected<std::unique_ptr<WmiSession>> connect_hyperv()
+{
+    // Without these groups WMI hides all VMs instead of failing.
+    auto& api = win_api();
+    bool member = false;
+    for (const auto type : {WinBuiltinAdministratorsSid, WinBuiltinHyperVAdminsSid}) {
+        BYTE sid[SECURITY_MAX_SID_SIZE];
+        DWORD size = sizeof(sid);
+        BOOL is = FALSE;
+        if (api.CreateWellKnownSid(type, nullptr, sid, &size) && api.CheckTokenMembership(nullptr, sid, &is) && is) {
+            member = true;
+        }
+    }
+    if (!member) {
+        return make_error("err_hyperv_access");
+    }
+    return connect_wmi();
+}
+
 PlatformList hyperv_platforms(const ServiceConfig& c, const PlatformDeps& deps)
 {
     if (!c.hyperv_enabled.value_or(true)) {
         return {};
     }
-    return {native_platform("hyperv", c.hyperv_enabled, c.hyperv_timeout, std::make_shared<HyperVBackend>(connect_wmi),
+    return {native_platform("hyperv", c.hyperv_enabled, c.hyperv_timeout, std::make_shared<HyperVBackend>(connect_hyperv),
                             deps)};
 }
 #endif

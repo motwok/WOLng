@@ -48,8 +48,42 @@ public:
     VARIANT v;
 };
 
+WmiValue to_value(const VARIANT& v);
+
+WmiValue to_list(const VARIANT& v)
+{
+    SAFEARRAY* array = v.parray;
+    LONG low = 0;
+    LONG high = -1;
+    if (array == nullptr || SafeArrayGetDim(array) != 1 || FAILED(SafeArrayGetLBound(array, 1, &low)) ||
+        FAILED(SafeArrayGetUBound(array, 1, &high))) {
+        return std::monostate{};
+    }
+    std::vector<std::int64_t> out;
+    for (LONG i = low; i <= high; ++i) {
+        Variant item;
+        item.v.vt = static_cast<VARTYPE>(v.vt & ~VT_ARRAY);
+        if (FAILED(SafeArrayGetElement(array, &i, &item.v.llVal))) {
+            item.v.vt = VT_EMPTY;
+            return std::monostate{};
+        }
+        const auto value = to_value(item.v);
+        if (!std::holds_alternative<std::int64_t>(value)) {
+            return std::monostate{};
+        }
+        out.push_back(std::get<std::int64_t>(value));
+    }
+    return out;
+}
+
 WmiValue to_value(const VARIANT& v)
 {
+    if ((v.vt & VT_ARRAY) != 0) {
+        const auto base = v.vt & ~VT_ARRAY;
+        const bool integer = base == VT_I1 || base == VT_I2 || base == VT_I4 || base == VT_I8 || base == VT_UI1 ||
+                             base == VT_UI2 || base == VT_UI4 || base == VT_UI8 || base == VT_INT || base == VT_UINT;
+        return integer ? to_list(v) : WmiValue{std::monostate{}};
+    }
     switch (v.vt) {
     case VT_BSTR:
         return to_utf8(v.bstrVal);

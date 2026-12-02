@@ -226,3 +226,6 @@ msgstr "VM {1} hat keinen laufenden Dienst zum Herunterfahren."
 
 msgid "err_wmi"
 msgstr "WMI-Fehler in {1}: {2}"
+
+msgid "err_hyperv_access"
+msgstr "Kein Zugriff auf Hyper-V: Mitgliedschaft in Administratoren oder Hyper-V-Administratoren nötig."

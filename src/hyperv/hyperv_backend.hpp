@@ -15,7 +15,7 @@
 
 namespace wolng {
 
-using WmiValue = std::variant<std::monostate, std::string, std::int64_t, bool>;
+using WmiValue = std::variant<std::monostate, std::string, std::int64_t, bool, std::vector<std::int64_t>>;
 
 // A WMI instance: __PATH and its non-system properties.
 struct WmiObject {
@@ -23,6 +23,7 @@ struct WmiObject {
     std::map<std::string, WmiValue> props;
 
     std::string text(const std::string& name) const;
+    // An integer array yields its first element.
     std::optional<std::int64_t> number(const std::string& name) const;
 };
 
@@ -63,6 +64,9 @@ private:
 #if defined(_WIN32)
 // COM adapter: COM in the MTA, root\virtualization\v2 (HV-1).
 Expected<std::unique_ptr<WmiSession>> connect_wmi();
+
+// connect_wmi for members of Administrators or Hyper-V Administrators only (HV-10).
+Expected<std::unique_ptr<WmiSession>> connect_hyperv();
 
 // The hyperv platform unless switched off (MACH-1, HV-8).
 PlatformList hyperv_platforms(const ServiceConfig& config, const PlatformDeps& deps);

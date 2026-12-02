@@ -2,6 +2,10 @@
 #include "hyperv/hyperv_backend.hpp"
 #include "unit/fakes.hpp"
 
+#if defined(_WIN32)
+#include "platform/windows/api.hpp"
+#endif
+
 #include <gtest/gtest.h>
 
 using namespace wolng;
@@ -79,10 +83,11 @@ struct HyperV : ::testing::Test {
     {
         wmi.answers.insert_or_assign(vm_query, std::vector<WmiObject>{object("cs-path", {{"EnabledState", state}})});
     }
-    void shutdown_component(std::int64_t state)
+    void shutdown_component(std::int64_t state, WmiValue status = std::vector<std::int64_t>{2})
     {
-        wmi.answers.insert_or_assign(shutdown_query,
-                                     std::vector<WmiObject>{object("sc-path", {{"EnabledState", state}})});
+        wmi.answers.insert_or_assign(
+            shutdown_query,
+            std::vector<WmiObject>{object("sc-path", {{"EnabledState", state}, {"OperationalStatus", status}})});
     }
 };
 
@@ -102,6 +107,10 @@ TEST(HyperVHelpers, ObjectsAndStates)
     EXPECT_EQ(o.number("b"), std::optional<std::int64_t>(5));
     EXPECT_FALSE(o.number("a"));
     EXPECT_FALSE(o.number("z"));
+    const auto l = object("p", {{"e", std::vector<std::int64_t>{12, 5}}, {"f", std::vector<std::int64_t>{}}});
+    EXPECT_EQ(l.number("e"), std::optional<std::int64_t>(12));
+    EXPECT_FALSE(l.number("f"));
+    EXPECT_EQ(l.text("e"), "");
     const std::vector<std::pair<std::int64_t, std::string>> names{
         {2, "running"},    {3, "off"},          {6, "saved"},        {32769, "saved"},
         {32768, "paused"}, {10, "starting"},    {32770, "starting"}, {32771, "snapshotting"},
@@ -208,6 +217,16 @@ TEST_F(HyperV, ShutdownComponent)
     EXPECT_EQ(backend.perform(vm, Action::shutdown_now).kind, Outcome::Kind::executed);
     EXPECT_EQ(backend.perform(vm, Action::restart).kind, Outcome::Kind::executed);
     EXPECT_EQ(wmi.calls.back(), "sc-path InitiateReboot Force=true Reason=WOLng");
+    shutdown_component(2, std::vector<std::int64_t>{3});
+    EXPECT_EQ(backend.perform(vm, Action::shutdown).kind, Outcome::Kind::executed);
+    const auto calls = wmi.calls.size();
+    shutdown_component(2, std::vector<std::int64_t>{12});
+    const auto no_contact = backend.perform(vm, Action::shutdown_now);
+    EXPECT_EQ(no_contact.reason, "no_shutdown_component");
+    EXPECT_EQ(no_contact.error->id, "err_hyperv_no_shutdown");
+    EXPECT_EQ(wmi.calls.size(), calls);
+    shutdown_component(2, std::monostate{});
+    EXPECT_EQ(backend.perform(vm, Action::restart).reason, "no_shutdown_component");
     shutdown_component(3);
     const auto off = backend.perform(vm, Action::shutdown);
     EXPECT_EQ(off.reason, "no_shutdown_component");
@@ -254,5 +273,43 @@ TEST(HyperVPlatforms, Factory)
     EXPECT_EQ(on[0]->name(), "hyperv");
     c.hyperv_enabled = false;
     EXPECT_TRUE(hyperv_platforms(c, deps).empty());
+}
+#endif
+
+#if defined(_WIN32)
+namespace {
+
+BOOL WINAPI sid_fails(WELL_KNOWN_SID_TYPE, PSID, PSID, DWORD*)
+{
+    return FALSE;
+}
+
+BOOL WINAPI not_member(HANDLE, PSID, PBOOL is)
+{
+    *is = FALSE;
+    return TRUE;
+}
+
+BOOL WINAPI member(HANDLE, PSID, PBOOL is)
+{
+    *is = TRUE;
+    return TRUE;
+}
+
+} // namespace
+
+TEST(HyperVPlatforms, Access)
+{
+    auto& api = win_api();
+    const WinApi saved = api;
+    api.CreateWellKnownSid = sid_fails;
+    EXPECT_EQ(connect_hyperv().error().id, "err_hyperv_access");
+    api = saved;
+    api.CheckTokenMembership = not_member;
+    EXPECT_EQ(connect_hyperv().error().id, "err_hyperv_access");
+    api.CheckTokenMembership = member;
+    const auto session = connect_hyperv();
+    EXPECT_TRUE(session || session.error().id != "err_hyperv_access");
+    api = saved;
 }
 #endif

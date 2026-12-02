@@ -57,6 +57,7 @@ struct WinApi {
     decltype(&::RegDeleteTreeW) RegDeleteTreeW = &::RegDeleteTreeW;
     decltype(&::RegNotifyChangeKeyValue) RegNotifyChangeKeyValue = &::RegNotifyChangeKeyValue;
     decltype(&::GetSecurityInfo) GetSecurityInfo = &::GetSecurityInfo;
+    decltype(&::CreateWellKnownSid) CreateWellKnownSid = &::CreateWellKnownSid;
     decltype(&::GetNamedSecurityInfoW) GetNamedSecurityInfoW = &::GetNamedSecurityInfoW;
     decltype(&::SetNamedSecurityInfoW) SetNamedSecurityInfoW = &::SetNamedSecurityInfoW;
     decltype(&::CryptProtectData) CryptProtectData = &::CryptProtectData;
