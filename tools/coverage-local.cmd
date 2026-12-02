@@ -5,4 +5,4 @@ setlocal
 cd /d "%~dp0.."
 call tools\coverage-windows.cmd >build\coverage-windows.log 2>&1 || (type build\coverage-windows.log & exit /b 1)
 docker run --rm -v "%CD%:/src" -v wolng-vcpkg-cache:/root/.cache/vcpkg wolng-linux-build sh tools/coverage-linux.sh >build\coverage-linux.log 2>&1 || (type build\coverage-linux.log & exit /b 1)
-docker run --rm -v "%CD%:/src" wolng-linux-build python3 tools/coverage_merge.py --out build/coverage-merged.xml build/coverage-linux.xml build/coverage-windows.xml
+docker run --rm -v "%CD%:/src" wolng-linux-build python3 tools/coverage_merge.py --not-measured src/platform/macos/ --out build/coverage-merged.xml build/coverage-linux.xml build/coverage-windows.xml

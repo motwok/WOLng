@@ -233,7 +233,9 @@ private:
         }
         const std::string cmd = args_[0];
         if (cmd == "help" || cmd == "-h") {
-            expect_count(1);
+            if (args_.size() != 1) {
+                throw UsageError{};
+            }
             *env_.out << render(env_.translator, "help_sender") << '\n';
             return 0;
         }

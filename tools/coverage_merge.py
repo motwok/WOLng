@@ -5,7 +5,10 @@
 A line counts as covered if any report covers it. Lines marked with
 "// coverage: excluded - <reason>" are left out and listed. Exit code 1 below 100 %.
 
-Usage: coverage_merge.py [--out merged.xml] report.xml...
+Every .cpp file under src/ must appear in at least one report; --not-measured <prefix> names
+directories that this run cannot measure (e.g. src/platform/macos/ without a Mac).
+
+Usage: coverage_merge.py [--out merged.xml] [--not-measured <prefix>]... report.xml...
 """
 import re
 import sys
@@ -44,10 +47,13 @@ def read_report(path: Path, lines: dict[str, dict[int, bool]]) -> None:
 def main(argv: list[str]) -> int:
     out = None
     reports = []
+    not_measured: list[str] = []
     it = iter(argv)
     for arg in it:
         if arg == "--out":
             out = next(it)
+        elif arg == "--not-measured":
+            not_measured.append(next(it))
         else:
             reports.append(Path(arg))
     if not reports:
@@ -75,6 +81,14 @@ def main(argv: list[str]) -> int:
             else:
                 missing.append(f"{rel}:{number}: {text.strip()}")
 
+    unmeasured = []
+    for source in sorted((ROOT / "src").rglob("*.cpp")):
+        rel = source.relative_to(ROOT).as_posix()
+        if rel not in lines and not any(rel.startswith(p) for p in not_measured):
+            unmeasured.append(rel)
+    for u in unmeasured:
+        print(f"not measured {u}")
+
     percent = 100.0 if total == 0 else 100.0 * covered / total
     for e in excluded:
         print(f"excluded  {e}")
@@ -93,7 +107,7 @@ def main(argv: list[str]) -> int:
                 ET.SubElement(lines_el, "line", {"number": str(number), "hits": "1" if hit else "0"})
         ET.ElementTree(root).write(out, encoding="utf-8", xml_declaration=True)
 
-    return 0 if covered == total else 1
+    return 0 if covered == total and not unmeasured else 1
 
 
 if __name__ == "__main__":

@@ -14,11 +14,17 @@ set(WOLNG_UNIT_TESTS
   unit/test_otp.cpp
   unit/test_packet.cpp
   unit/test_rate_limit.cpp
+  unit/test_receiver.cpp
+  unit/test_sender.cpp
+  unit/test_service_cli.cpp
   unit/test_text.cpp
   unit/test_verify.cpp)
 
 add_executable(wolng_tests ${WOLNG_UNIT_TESTS})
-target_link_libraries(wolng_tests PRIVATE wolng_platform wolng_core GTest::gtest GTest::gtest_main)
+# Whole archives: every source file is in the test binary, so unused code shows up as uncovered.
+target_link_libraries(wolng_tests PRIVATE
+  "$<LINK_LIBRARY:WHOLE_ARCHIVE,wolng_relay,wolng_sender,wolng_service,wolng_platform,wolng_core>"
+  GTest::gtest GTest::gtest_main)
 target_include_directories(wolng_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_definitions(wolng_tests PRIVATE WOLNG_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/vectors")
 wolng_target_settings(wolng_tests)
