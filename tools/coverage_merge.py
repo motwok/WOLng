@@ -3,7 +3,8 @@
 """Merges Cobertura reports of several platforms per file and line (spec TST-5).
 
 A line counts as covered if any report covers it. Lines marked with
-"// coverage: excluded - <reason>" are left out and listed. Lines that hold only closing braces
+"// coverage: excluded - <reason>" and files marked in their first lines with
+"// coverage: excluded file - <reason>" are left out and listed. Lines that hold only closing braces
 are not code (compilers attribute epilogues and exception cleanup of return values to them).
 Exit code 1 below 100 %.
 
@@ -19,6 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 MARKER = re.compile(r"//\s*coverage: excluded - (.+)$")
+FILE_MARKER = re.compile(r"//\s*coverage: excluded file - (.+)$")
 BRACES = re.compile(r"^\s*[})\]]+;?\s*(//.*)?$")
 
 
@@ -72,6 +74,10 @@ def main(argv: list[str]) -> int:
     excluded: list[str] = []
     for rel in sorted(lines):
         source = (ROOT / rel).read_text(encoding="utf-8").splitlines()
+        whole = next((m for m in map(FILE_MARKER.search, source[:5]) if m), None)
+        if whole:
+            excluded.append(f"{rel}: whole file: {whole.group(1).strip()}")
+            continue
         for number, hit in sorted(lines[rel].items()):
             text = source[number - 1] if number <= len(source) else ""
             if BRACES.match(text):

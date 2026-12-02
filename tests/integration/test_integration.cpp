@@ -165,7 +165,7 @@ bool contains(const std::string& text, const std::string& part)
 TEST_F(Programs, VersionAndHelp)
 {
 #if defined(_WIN32)
-    for (const auto* p : {"wolng", "wolng-hostd", "wolng-relay"}) {
+    for (const auto* p : {"wolng", "wolng-hostd", "wolng-relay", "wolng-hyperv"}) {
 #else
     for (const auto* p : {"wolng", "wolng-hostd", "wolng-relay", "wolng-vmd"}) {
 #endif
@@ -411,5 +411,70 @@ TEST_F(Programs, VmService)
     EXPECT_TRUE(contains(r.err, "reason=action_not_supported")) << r.err;
     std::ifstream on_file(dir_ / "on");
     EXPECT_FALSE(on_file.is_open());
+}
+#endif
+
+#if defined(_WIN32)
+// W1 with Hyper-V switched off (no Hyper-V on CI, open question 1), an own profile and no Docker.
+TEST_F(Programs, HyperVService)
+{
+    const auto script = [&](const std::string& name, const std::string& body) {
+        std::ofstream(dir_ / name) << "@echo off\n" << body << "\n";
+        return "cmd.exe /c \"" + (dir_ / name).string() + "\"";
+    };
+    const auto hv = [&](std::vector<std::string> args) {
+        args.insert(args.begin(), bin("wolng-hyperv"));
+        return run(args);
+    };
+    ASSERT_EQ(hv({"config", "set", "general", "listen", "47310"}).exit_code, 0);
+    ASSERT_EQ(hv({"config", "set", "host", "mac", "02:00:00:00:00:6F"}).exit_code, 0);
+    ASSERT_EQ(hv({"config", "set", "hyperv", "enabled", "no"}).exit_code, 0);
+    ASSERT_EQ(hv({"config", "set", "docker", "socket", R"(\\.\pipe\wolng-none)"}).exit_code, 0);
+    const auto on = (dir_ / "on").string();
+    ASSERT_EQ(hv({"config", "set", "profile test", "list", script("list.cmd", "echo 02:00:00:00:00:61\tvm1\tTest VM")})
+                  .exit_code,
+              0);
+    ASSERT_EQ(hv({"config", "set", "profile test", "status",
+                  script("status.cmd", "if exist \"" + on + "\" (echo running) else (echo stopped)")})
+                  .exit_code,
+              0);
+    ASSERT_EQ(hv({"config", "set", "profile test", "start", script("start.cmd", "echo %1> \"" + on + "\"") + " {id}"})
+                  .exit_code,
+              0);
+    ASSERT_EQ(hv({"config", "set", "profile test", "stop", script("stop.cmd", "del \"" + on + "\"")}).exit_code, 0);
+    const auto listed = hv({"machine", "list"});
+    EXPECT_EQ(listed.exit_code, 0) << listed.err;
+    EXPECT_TRUE(contains(listed.out, "test\tok")) << listed.out;
+    EXPECT_TRUE(contains(listed.out, "docker\tunavailable\t")) << listed.out;
+    EXPECT_TRUE(contains(listed.out, "test:vm1\tTest VM\t02:00:00:00:00:61\tstopped")) << listed.out;
+    EXPECT_FALSE(contains(listed.out, "hyperv")) << listed.out;
+    ASSERT_EQ(hv({"key", "generate", "6"}).exit_code, 0);
+    ASSERT_EQ(hv({"target", "grant", "vm1", "6"}).exit_code, 0);
+    const auto key = key_of("wolng-hyperv", "6");
+    ASSERT_EQ(run({bin("wolng"), "key", "set", "6", key}).exit_code, 0);
+    ASSERT_EQ(
+        run({bin("wolng"), "target", "add", "vm", "02:00:00:00:00:61", "127.0.0.1:47310", "-keyid", "6"}).exit_code, 0);
+
+    set_env("WOLNG_TEST_EXIT_AFTER_MS", "60000");
+    auto service = start({bin("wolng-hyperv"), "run", "-log-level", "debug"});
+    unset_env("WOLNG_TEST_EXIT_AFTER_MS");
+    pause(2000);
+    const auto wait_for = [&](bool exists) {
+        for (int i = 0; i < 50 && std::filesystem::exists(on) != exists; ++i) {
+            pause(100);
+        }
+        return std::filesystem::exists(on) == exists;
+    };
+    EXPECT_EQ(run({bin("wolng"), "vm"}).exit_code, 0);
+    EXPECT_TRUE(wait_for(true));
+    EXPECT_EQ(run({bin("wolng"), "vm", "-action", "stop"}).exit_code, 0);
+    EXPECT_TRUE(wait_for(false));
+    pause(500);
+    stop_service(47310);
+    const auto r = wait(service);
+    EXPECT_EQ(r.exit_code, 0) << r.err;
+    EXPECT_TRUE(contains(r.err, "cache_loaded platform=test machines=1")) << r.err;
+    EXPECT_TRUE(contains(r.err, "info platform_unavailable platform=docker")) << r.err;
+    EXPECT_TRUE(contains(r.err, "executed")) << r.err;
 }
 #endif

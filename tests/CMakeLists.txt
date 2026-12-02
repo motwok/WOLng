@@ -7,6 +7,7 @@ set(WOLNG_UNIT_TESTS
   unit/test_cmdmod.cpp
   unit/test_crypto.cpp
   unit/test_docker.cpp
+  unit/test_hyperv.cpp
   unit/test_ini.cpp
   unit/test_keys.cpp
   unit/test_libvirt.cpp
@@ -48,8 +49,10 @@ add_executable(wolng_integration_tests integration/test_integration.cpp)
 target_link_libraries(wolng_integration_tests PRIVATE wolng_platform GTest::gtest GTest::gtest_main)
 target_compile_definitions(wolng_integration_tests PRIVATE WOLNG_BIN_DIR="$<TARGET_FILE_DIR:wolng>")
 add_dependencies(wolng_integration_tests wolng wolng-hostd wolng-relay)
-if(TARGET wolng-vmd)
-  add_dependencies(wolng_integration_tests wolng-vmd)
-endif()
+foreach(program wolng-vmd wolng-hyperv)
+  if(TARGET ${program})
+    add_dependencies(wolng_integration_tests ${program})
+  endif()
+endforeach()
 wolng_target_settings(wolng_integration_tests)
 add_test(NAME wolng_integration_tests COMMAND wolng_integration_tests)

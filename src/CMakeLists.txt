@@ -113,18 +113,22 @@ wolng_program(wolng-relay wolng_relay)
 
 find_package(nlohmann_json CONFIG REQUIRED)
 if(WIN32)
-  set(WOLNG_DOCKER_TRANSPORT docker/transport_windows.cpp)
+  set(WOLNG_MACHINES_OS docker/transport_windows.cpp hyperv/wmi_windows.cpp)
 else()
-  set(WOLNG_DOCKER_TRANSPORT docker/transport_posix.cpp)
+  set(WOLNG_MACHINES_OS docker/transport_posix.cpp)
 endif()
 add_library(wolng_machines STATIC
   cmdmod/command_platform.cpp
   docker/docker_backend.cpp
   docker/http.cpp
-  ${WOLNG_DOCKER_TRANSPORT}
+  ${WOLNG_MACHINES_OS}
+  hyperv/hyperv_backend.cpp
   machines/machines.cpp
   machines/platforms.cpp)
 target_link_libraries(wolng_machines PUBLIC wolng_service nlohmann_json::nlohmann_json)
+if(WIN32)
+  target_link_libraries(wolng_machines PUBLIC wbemuuid oleaut32)
+endif()
 wolng_target_settings(wolng_machines)
 
 if(NOT WIN32 AND NOT APPLE)
@@ -136,4 +140,7 @@ if(NOT WIN32 AND NOT APPLE)
   wolng_program(wolng-vmd wolng_libvirt)
 elseif(APPLE)
   wolng_program(wolng-vmd wolng_machines)
+endif()
+if(WIN32)
+  wolng_program(wolng-hyperv wolng_machines)
 endif()
