@@ -9,7 +9,7 @@ report=${2:-build/coverage-linux.xml}
 cmake --preset "$preset" >/dev/null
 cmake --build --preset "$preset" -- -k 0
 find "build/$preset" -name '*.gcda' -delete
-ctest --test-dir "build/$preset" --output-on-failure
+ctest --test-dir "build/$preset" --output-on-failure --timeout 900
 gcovr --root . --filter 'src/' --exclude-lines-by-pattern '.*// coverage: excluded - .*' \
   --gcov-executable "${GCOV:-gcov}" --cobertura "$report" --print-summary "build/$preset" >/dev/null
 echo "wrote $report"

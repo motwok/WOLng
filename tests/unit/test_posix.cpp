@@ -792,6 +792,7 @@ TEST_F(Posix, NetworkMonitor)
 
 TEST_F(Posix, SystemGlue)
 {
+#if defined(__linux__)
     // sd_notify to a test socket, abstract and path based.
     const auto path = dir + "/notify";
     const int fd = socket(AF_UNIX, SOCK_DGRAM, 0);
@@ -834,12 +835,24 @@ TEST_F(Posix, SystemGlue)
     });
     posix_api() = saved_posix;
     unsetenv("NOTIFY_SOCKET");
+#else
+    // launchd: no readiness protocol.
+    const int rc = run_service(ProgramKind::hostd, [](ServiceHost& host) {
+        host.set_stop_handler([] {});
+        host.ready();
+        host.stopping();
+        return 4;
+    });
+    EXPECT_EQ(rc, 4);
+#endif
 
     ::testing::internal::CaptureStderr();
     make_service_sink(ProgramKind::hostd)->write(Event{"started", Level::warn, {{"a", "b"}}});
     make_console_sink()->write(Event{"stopped", Level::info, {}});
     const auto text = ::testing::internal::GetCapturedStderr();
+#if defined(__linux__)
     EXPECT_NE(text.find("<4>started a=b\n"), std::string::npos);
+#endif
     EXPECT_NE(text.find(" info stopped\n"), std::string::npos);
 
     EXPECT_FALSE(make_translator()->lookup("err_usage"));
