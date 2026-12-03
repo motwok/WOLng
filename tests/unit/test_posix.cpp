@@ -30,6 +30,11 @@
 
 #include <clocale>
 #include <filesystem>
+#elif defined(__APPLE__)
+#include "platform/macos/api.hpp"
+#include "platform/macos/host_macos.hpp"
+
+#include <filesystem>
 #endif
 
 using namespace wolng;
@@ -60,6 +65,8 @@ struct Posix : ::testing::Test {
     PosixApi saved_posix = posix_api();
 #if defined(__linux__)
     LinuxApi saved_linux = linux_api();
+#elif defined(__APPLE__)
+    MacApi saved_mac = mac_api();
 #endif
     std::string dir = make_temp_dir();
 
@@ -68,6 +75,8 @@ struct Posix : ::testing::Test {
         posix_api() = saved_posix;
 #if defined(__linux__)
         linux_api() = saved_linux;
+#elif defined(__APPLE__)
+        mac_api() = saved_mac;
 #endif
         std::system(("rm -rf " + dir).c_str());
     }
@@ -594,6 +603,14 @@ TEST_F(Posix, RunAs)
         EXPECT_EQ(start_as("nobody", {"/nonexistent/x"}).start_error->id, "err_process_start");
     } else {
         EXPECT_TRUE(start_as(self, {"id"}).start_error); // setgroups needs root
+        // The forked child inherits the replaced functions, so the switch to the own user succeeds.
+        posix_api().setgroups = [](auto, const gid_t*) { return 0; };
+        posix_api().setgid = [](gid_t) { return 0; };
+        posix_api().setuid = [](uid_t) { return 0; };
+        const auto id = start_as(self, {"id", "-u"});
+        EXPECT_EQ(id.exit_code, 0);
+        EXPECT_EQ(std::string(trim(id.out)), std::to_string(geteuid()));
+        posix_api() = saved_posix;
     }
     EXPECT_EQ(start_as("no-such-user-x", {"id"}).start_error->id, "err_unknown_user");
     EXPECT_EQ(start_as(self, {"no-such-program-x"}).start_error->id, "err_process_start");
@@ -670,7 +687,6 @@ TEST_F(Posix, HostHelpers)
     EXPECT_EQ(process_status("p", r).error().id, "err_process_start");
 }
 
-#if defined(__linux__)
 TEST_F(Posix, LinuxHostControl)
 {
     const auto script = dir + "/shutdown";
@@ -707,7 +723,6 @@ TEST_F(Posix, LinuxHostControl)
     EXPECT_NE(calls.find("-r now fail"), std::string::npos);
     EXPECT_NE(calls.find("-c"), std::string::npos);
 }
-#endif
 
 TEST_F(Posix, LoggingHostControl)
 {
@@ -867,6 +882,17 @@ TEST_F(Posix, SystemGlue)
     EXPECT_EQ(german->lookup("err_key_missing"), "Schl\u00fcssel {1} gibt es nicht.");
     EXPECT_FALSE(german->lookup("no_such_id"));
     std::setlocale(LC_ALL, "C");
+#elif defined(__APPLE__)
+    // A bundle laid out like the installed one, with an English catalog.
+    const auto bundle = dir + "/WOLng.bundle";
+    std::filesystem::create_directories(bundle + "/Contents/Resources/en.lproj");
+    std::filesystem::copy_file(WOLNG_SOURCE_DIR "/packaging/macos/Info.plist", bundle + "/Contents/Info.plist");
+    write_text(bundle + "/Contents/Resources/en.lproj/Localizable.strings", "\"err_usage\" = \"Usage!\";\n");
+    setenv("WOLNG_TEST_BUNDLE", bundle.c_str(), 1);
+    const auto english = make_translator();
+    unsetenv("WOLNG_TEST_BUNDLE");
+    EXPECT_EQ(english->lookup("err_usage"), "Usage!");
+    EXPECT_FALSE(english->lookup("no_such_id"));
 #endif
 
     setenv("WOLNG_TEST_ROOT", dir.c_str(), 1);
@@ -874,6 +900,9 @@ TEST_F(Posix, SystemGlue)
     unsetenv("WOLNG_TEST_ROOT");
 #if defined(__linux__)
     EXPECT_EQ(make_service_store(ProgramKind::hostd, "/x.conf")->describe(), "/x.conf");
+#elif defined(__APPLE__)
+    EXPECT_EQ(make_service_store(ProgramKind::hostd)->describe(),
+              "/Library/Application Support/WOLng/wolng-hostd.conf");
 #endif
 
     auto loop = make_event_loop();
@@ -911,5 +940,125 @@ TEST_F(Posix, ClockAndWipe)
     wipe(doc);
     EXPECT_TRUE(doc.sections[0].entries[0].value.empty());
 }
+
+#if defined(__APPLE__)
+TEST_F(Posix, MacHostControl)
+{
+    const auto script = dir + "/shutdown";
+    const auto log_file = dir + "/calls";
+    write_text(script, "#!/bin/sh\necho \"$@\" >> " + log_file + "\n[ \"$3\" = fail ] && exit 1\nexit 0\n", 0700);
+    // A waiting shutdown(8), found by its path through faked process listings.
+    static pid_t waiting = -1;
+    static bool listed = true;
+    static std::string program;
+    program = script;
+    listed = true;
+    waiting = fork();
+    if (waiting == 0) {
+        pause();
+        _exit(0);
+    }
+    mac_api().proc_listallpids = [](void* buffer, int) {
+        auto* pids = static_cast<int*>(buffer);
+        pids[0] = 0;
+        pids[1] = 1;
+        pids[2] = waiting;
+        return listed ? 3 : 2;
+    };
+    mac_api().proc_pidpath = [](int pid, void* buffer, uint32_t size) {
+        const std::string path = pid == waiting ? program : "/sbin/launchd";
+        std::snprintf(static_cast<char*>(buffer), size, "%s", path.c_str());
+        return static_cast<int>(path.size());
+    };
+
+    auto loop = make_event_loop();
+    auto runner = make_process_runner(*loop);
+    MacHostControl host(*runner, *loop, script);
+    std::vector<std::string> results;
+    const auto add = [&](std::string r) {
+        results.push_back(std::move(r));
+        if (results.size() == 4) {
+            loop->stop();
+        }
+    };
+    host.schedule(Action::shutdown, 90, "bye", [&](Status st) { add(st ? "ok" : "fail"); });
+    host.schedule(Action::restart, 0, "fail", [&](Status st) { add(st ? "ok" : "fail"); });
+    host.cancel([&](Expected<bool> r) { add(*r ? "canceled" : "?"); });
+    listed = false;
+    host.cancel([&](Expected<bool> r) { add(*r ? "?" : "none"); });
+    run(*loop);
+
+    int status = 0;
+    EXPECT_EQ(waitpid(waiting, &status, 0), waiting);
+    EXPECT_TRUE(WIFSIGNALED(status));
+    std::sort(results.begin(), results.end());
+    EXPECT_EQ(results, (std::vector<std::string>{"canceled", "fail", "none", "ok"}));
+    std::ifstream in(log_file);
+    const std::string calls((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    EXPECT_NE(calls.find("-h +2 bye"), std::string::npos);
+    EXPECT_NE(calls.find("-r now fail"), std::string::npos);
+}
+
+TEST_F(Posix, MacLoopErrors)
+{
+    auto& api = mac_api();
+    api.kqueue = [] { return -1; };
+    EXPECT_THROW((void)make_event_loop(), std::runtime_error);
+    api = saved_mac;
+    api.kevent = [](int, const struct kevent*, int, struct kevent*, int, const struct timespec*) {
+        errno = EBADF;
+        return -1;
+    };
+    EXPECT_THROW((void)make_event_loop(), std::runtime_error);
+    api = saved_mac;
+
+    auto loop = make_event_loop();
+    posix(*loop).unwatch_fd(12345);
+    api.kevent = [](int, const struct kevent*, int, struct kevent*, int, const struct timespec*) {
+        errno = EBADF;
+        return -1;
+    };
+    EXPECT_THROW(loop->add_timer(std::chrono::seconds(1), [] {}), std::runtime_error);
+    EXPECT_FALSE(posix(*loop).watch_directory(dir, [] {}));
+    EXPECT_FALSE(posix(*loop).watch_signals({SIGUSR2}, [](int) {}));
+
+    // Waiting: interrupted once, then failed.
+    static int waits = 0;
+    waits = 0;
+    api.kevent = [](int, const struct kevent*, int, struct kevent*, int events, const struct timespec*) {
+        if (events == 0) {
+            return 0;
+        }
+        errno = ++waits == 1 ? EINTR : EBADF;
+        return -1;
+    };
+    loop->run();
+    EXPECT_EQ(waits, 2);
+    api = saved_mac;
+}
+
+TEST_F(Posix, MacInterfacesAndBinding)
+{
+    static ifaddrs entry{};
+    entry.ifa_name = const_cast<char*>("fake0");
+    posix_api().getifaddrs = [](ifaddrs** out) {
+        *out = &entry;
+        return 0;
+    };
+    posix_api().freeifaddrs = [](ifaddrs*) {};
+    const auto list = make_network_monitor()->interfaces();
+    ASSERT_TRUE(list);
+    ASSERT_EQ(list->size(), 1U);
+    EXPECT_EQ((*list)[0].name, "fake0");
+    EXPECT_TRUE((*list)[0].addresses.empty());
+    posix_api() = saved_posix;
+
+    const int fd = socket(AF_INET6, SOCK_DGRAM, 0);
+    ASSERT_GE(fd, 0);
+    EXPECT_EQ(bind_to_interface(fd, Family::v6, "lo0"), 0);
+    EXPECT_EQ(bind_to_interface(fd, Family::v6, "nosuchif0"), -1);
+    close(fd);
+}
+#endif
 
 #endif

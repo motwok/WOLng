@@ -42,10 +42,10 @@ private:
 // Localizable.strings in /usr/local/lib/wolng/WOLng.bundle (L10N-2).
 class BundleTranslator final : public Translator {
 public:
-    BundleTranslator()
+    explicit BundleTranslator(const std::string& path)
     {
-        CFURLRef url = CFURLCreateFromFileSystemRepresentation(
-            nullptr, reinterpret_cast<const UInt8*>("/usr/local/lib/wolng/WOLng.bundle"), 33, true);
+        CFURLRef url = CFURLCreateFromFileSystemRepresentation(nullptr, reinterpret_cast<const UInt8*>(path.c_str()),
+                                                               static_cast<CFIndex>(path.size()), true);
         bundle_ = url != nullptr ? CFBundleCreate(nullptr, url) : nullptr;
         if (url != nullptr) {
             CFRelease(url);
@@ -133,7 +133,12 @@ std::unique_ptr<LogSink> make_service_sink(ProgramKind kind)
 
 std::unique_ptr<Translator> make_translator()
 {
-    return std::make_unique<BundleTranslator>();
+#if defined(WOLNG_TEST_HOOKS)
+    if (const char* bundle = std::getenv("WOLNG_TEST_BUNDLE")) {
+        return std::make_unique<BundleTranslator>(bundle);
+    }
+#endif
+    return std::make_unique<BundleTranslator>("/usr/local/lib/wolng/WOLng.bundle");
 }
 
 } // namespace wolng

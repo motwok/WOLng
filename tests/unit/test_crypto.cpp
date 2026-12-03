@@ -85,4 +85,16 @@ TEST(Crypto, LinuxFailures)
     EXPECT_EQ(calls, 3);
     api = saved;
 }
+#elif defined(__APPLE__)
+#include "platform/macos/api.hpp"
+
+TEST(Crypto, MacFailures)
+{
+    auto& api = mac_api();
+    const auto saved = api;
+    api.SecRandomCopyBytes = [](SecRandomRef, size_t, void*) { return -1; };
+    std::array<std::uint8_t, 4> buf{};
+    EXPECT_THROW(system_random(buf), CryptoError);
+    api = saved;
+}
 #endif
