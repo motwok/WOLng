@@ -60,7 +60,8 @@ struct PosixApi {
     WOLNG_API_FN(setgroups);
     WOLNG_API_FN(setgid);
     WOLNG_API_FN(setuid);
-    WOLNG_API_FN(_exit);
+    // Explicit type: clang makes noreturn part of the type of _exit.
+    void (*_exit)(int) = &::_exit;
     WOLNG_API_FN(getpwnam_r);
     WOLNG_API_FN(getgrouplist);
     WOLNG_API_FN(access);

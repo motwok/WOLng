@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 preset=${1:-linux-x64-coverage}
 report=${2:-build/coverage-linux.xml}
 cmake --preset "$preset" >/dev/null
-cmake --build --preset "$preset"
+cmake --build --preset "$preset" -- -k 0
 find "build/$preset" -name '*.gcda' -delete
 ctest --test-dir "build/$preset" --output-on-failure
 gcovr --root . --filter 'src/' --exclude-lines-by-pattern '.*// coverage: excluded - .*' \
