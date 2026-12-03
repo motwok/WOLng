@@ -53,6 +53,8 @@ struct PosixApi {
     WOLNG_API_FN(posix_spawn);
     WOLNG_API_FN(posix_spawnp);
     WOLNG_API_FN(kill);
+    WOLNG_API_FN(signal);
+    WOLNG_API_FN(sigprocmask);
     WOLNG_API_FN(waitpid);
     WOLNG_API_FN(fork);
     WOLNG_API_FN(execve);

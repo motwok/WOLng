@@ -15,12 +15,14 @@
 #include <gtest/gtest.h>
 
 #include <netinet/in.h>
+#include <pthread.h>
 #include <sys/un.h>
 
 #include <cerrno>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <sstream>
 #include <thread>
 
@@ -649,6 +651,8 @@ TEST_F(Posix, RunAs)
     exits = 0;
     posix_api().fork = [] { return pid_t{0}; };
     posix_api()._exit = [](int) { ++exits; };
+    posix_api().signal = [](int, void (*)(int)) -> void (*)(int) { return SIG_DFL; };
+    posix_api().sigprocmask = [](int, const sigset_t*, sigset_t*) { return 0; };
     posix_api().waitpid = [](pid_t, int*, int) { return pid_t{-1}; };
     posix_api().dup2 = [](int, int) {
         errno = EBADF;
@@ -941,6 +945,30 @@ TEST_F(Posix, ClockAndWipe)
     EXPECT_TRUE(doc.sections[0].entries[0].value.empty());
 }
 
+TEST_F(Posix, ChildSignalsReset)
+{
+    // The services ignore (kqueue) or block (signalfd) SIGTERM; children must get it back.
+    const auto old_handler = ::signal(SIGTERM, SIG_IGN);
+    sigset_t term;
+    sigemptyset(&term);
+    sigaddset(&term, SIGTERM);
+    sigset_t old_mask;
+    pthread_sigmask(SIG_BLOCK, &term, &old_mask);
+    auto loop = make_event_loop();
+    auto runner = make_process_runner(*loop);
+    std::optional<ProcessResult> result;
+    runner->run({"/bin/sh", "-c", "kill -TERM $$; echo alive"}, std::chrono::seconds(10), [&](ProcessResult r) {
+        result = std::move(r);
+        loop->stop();
+    });
+    run(*loop);
+    pthread_sigmask(SIG_SETMASK, &old_mask, nullptr);
+    ::signal(SIGTERM, old_handler);
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result->exit_code, 128 + SIGTERM);
+    EXPECT_EQ(result->out, "");
+}
+
 #if defined(__APPLE__)
 TEST_F(Posix, MacHostControl)
 {
@@ -955,6 +983,8 @@ TEST_F(Posix, MacHostControl)
     listed = true;
     waiting = fork();
     if (waiting == 0) {
+        // Earlier tests left SIGTERM ignored in this process.
+        ::signal(SIGTERM, SIG_DFL);
         pause();
         _exit(0);
     }
@@ -989,8 +1019,16 @@ TEST_F(Posix, MacHostControl)
     run(*loop);
 
     int status = 0;
-    EXPECT_EQ(waitpid(waiting, &status, 0), waiting);
-    EXPECT_TRUE(WIFSIGNALED(status));
+    pid_t reaped = 0;
+    for (int i = 0; i < 250 && (reaped = waitpid(waiting, &status, WNOHANG)) == 0; ++i) {
+        usleep(20000);
+    }
+    if (reaped == 0) {
+        kill(waiting, SIGKILL);
+        waitpid(waiting, &status, 0);
+    }
+    EXPECT_EQ(reaped, waiting);
+    EXPECT_TRUE(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM);
     std::sort(results.begin(), results.end());
     EXPECT_EQ(results, (std::vector<std::string>{"canceled", "fail", "none", "ok"}));
     std::ifstream in(log_file);

@@ -135,9 +135,22 @@ private:
             args.push_back(const_cast<char*>(a.c_str()));
         }
         args.push_back(nullptr);
+        // The service ignores or blocks its stop signals; a child must not inherit that.
+        posix_spawnattr_t attr;
+        posix_spawnattr_init(&attr);
+        sigset_t defaults;
+        sigfillset(&defaults);
+        sigdelset(&defaults, SIGKILL);
+        sigdelset(&defaults, SIGSTOP);
+        posix_spawnattr_setsigdefault(&attr, &defaults);
+        sigset_t none;
+        sigemptyset(&none);
+        posix_spawnattr_setsigmask(&attr, &none);
+        posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK);
         pid_t pid = -1;
         const auto fn = argv[0].find('/') == std::string::npos ? api.posix_spawnp : api.posix_spawn;
-        const int rc = fn(&pid, argv[0].c_str(), &actions, nullptr, args.data(), environ);
+        const int rc = fn(&pid, argv[0].c_str(), &actions, &attr, args.data(), environ);
+        posix_spawnattr_destroy(&attr);
         posix_spawn_file_actions_destroy(&actions);
         if (rc != 0) {
             return make_error("err_process_start", {argv[0], errno_text(rc)});
@@ -276,6 +289,15 @@ void exec_child(const ChildPlan& p)
 {
     // Only async-signal-safe calls between fork and exec.
     auto& api = posix_api();
+    // Ignored and blocked signals survive exec; the service ignores or blocks its stop signals.
+    for (int s = 1; s < NSIG; ++s) {
+        if (s != SIGKILL && s != SIGSTOP) {
+            api.signal(s, SIG_DFL);
+        }
+    }
+    sigset_t none;
+    sigemptyset(&none);
+    api.sigprocmask(SIG_SETMASK, &none, nullptr);
     if (api.dup2(p.null_fd, 0) >= 0 && api.dup2(p.out_fd, 1) >= 0 && api.dup2(p.err_fd, 2) >= 0 &&
         api.setgroups(static_cast<int>(p.groups.size()), p.groups.data()) == 0 && api.setgid(p.gid) == 0 &&
         api.setuid(p.uid) == 0) {
