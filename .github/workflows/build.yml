@@ -60,8 +60,6 @@ jobs:
             coverage: true
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
-    env:
-      WOLNG_DOCKER_IMAGE: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
@@ -75,7 +73,15 @@ jobs:
           # The Windows engine is sometimes not up yet, or not started at all, when the job starts.
           [ "$RUNNER_OS" != Windows ] || powershell -NoProfile -Command 'Start-Service docker'
           for i in $(seq 150); do docker version >/dev/null 2>&1 && break; sleep 2; done
-          docker pull -q "$WOLNG_DOCKER_IMAGE"
+          # The mirror has a request quota; Docker Hub is the fallback.
+          image='${{ matrix.image }}'
+          if ! docker pull -q "$image"; then
+            [ "$image" != "${image#mirror.gcr.io/}" ] || exit 1
+            image="docker.io/${image#mirror.gcr.io/}"
+            docker pull -q "$image"
+          fi
+          # The integration tests run against this image (TST-3a).
+          echo "WOLNG_DOCKER_IMAGE=$image" >> "$GITHUB_ENV"
       - name: Test with coverage
         if: runner.os != 'Windows' && matrix.coverage
         run: |
