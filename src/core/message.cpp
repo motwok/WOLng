@@ -39,6 +39,16 @@ std::string builtin_text(std::string_view id)
     return it == std::end(builtin_messages) ? std::string(id) : std::string(it->second);
 }
 
+std::optional<std::size_t> builtin_index(std::string_view id)
+{
+    const auto it = std::find_if(std::begin(builtin_messages), std::end(builtin_messages),
+                                 [id](const auto& entry) { return entry.first == id; });
+    if (it == std::end(builtin_messages)) {
+        return std::nullopt;
+    }
+    return static_cast<std::size_t>(it - std::begin(builtin_messages));
+}
+
 std::string render(const Translator* translator, std::string_view id, const std::vector<std::string>& args)
 {
     std::optional<std::string> tmpl;

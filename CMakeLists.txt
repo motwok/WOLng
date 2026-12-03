@@ -10,6 +10,9 @@ if(WOLNG_TESTS)
 endif()
 
 project(WOLng LANGUAGES CXX)
+if(WIN32)
+  enable_language(RC)
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -30,3 +33,5 @@ if(WOLNG_TESTS)
   enable_testing()
   add_subdirectory(tests)
 endif()
+
+include(cmake/Packaging.cmake)

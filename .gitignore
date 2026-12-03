@@ -19,3 +19,6 @@ coverage*.xml
 *.user
 .DS_Store
 LastCoverageResults.log
+
+# WiX extensions of the local tool
+/.wix/

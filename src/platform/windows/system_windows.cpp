@@ -5,6 +5,7 @@
 #include "platform/windows/api.hpp"
 #include "platform/windows/host_windows.hpp"
 #include "platform/windows/registry_store.hpp"
+#include "platform/windows/translator_windows.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -136,10 +137,44 @@ private:
     HANDLE source_;
 };
 
-// Catalog lookup through the MUI message table follows with the catalogs (phase 9); until then en-US.
-class BuiltinTranslator final : public Translator {
+class MessageTableTranslator final : public Translator {
 public:
-    std::optional<std::string> lookup(std::string_view) const override { return std::nullopt; }
+    explicit MessageTableTranslator(LANGID language) : language_(language) {}
+
+    std::optional<std::string> lookup(std::string_view id) const override
+    {
+        const auto index = builtin_index(id);
+        if (!index) {
+            return std::nullopt;
+        }
+        const auto message = static_cast<DWORD>(catalog_message_base + *index);
+        const LANGID languages[] = {language_,
+                                    static_cast<LANGID>(MAKELANGID(PRIMARYLANGID(language_), SUBLANG_DEFAULT))};
+        for (const LANGID language : languages) {
+            wchar_t* buffer = nullptr;
+            const DWORD n = FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_HMODULE |
+                                               FORMAT_MESSAGE_IGNORE_INSERTS,
+                                           nullptr, message, language, reinterpret_cast<wchar_t*>(&buffer), 0, nullptr);
+            if (n == 0) {
+                continue;
+            }
+            std::wstring text(buffer, n);
+            LocalFree(buffer);
+            // The message compiler ends every line with CR LF.
+            std::wstring out;
+            for (const wchar_t c : text) {
+                if (c != L'\r') {
+                    out.push_back(c);
+                }
+            }
+            out.pop_back();
+            return to_utf8(out);
+        }
+        return std::nullopt;
+    }
+
+private:
+    LANGID language_;
 };
 
 std::wstring test_root()
@@ -207,9 +242,14 @@ std::unique_ptr<LogSink> make_service_sink(ProgramKind kind)
     return std::make_unique<EventLogSink>(kind);
 }
 
+std::unique_ptr<Translator> make_message_table_translator(LANGID language)
+{
+    return std::make_unique<MessageTableTranslator>(language);
+}
+
 std::unique_ptr<Translator> make_translator()
 {
-    return std::make_unique<BuiltinTranslator>();
+    return make_message_table_translator(GetUserDefaultUILanguage());
 }
 
 bool is_admin()

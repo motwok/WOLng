@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Source checks for CI: SPDX header (BLD-8), no raw non-ASCII characters outside the catalogs (BLD-7),
-and catalogs with the same keys and placeholders (L10N-4)."""
+and catalogs with the same keys and placeholders, every key used in src/, no percent sign (L10N-4)."""
 import re
 import subprocess
 import sys
@@ -65,6 +65,15 @@ def main() -> int:
             b = sorted(set(re.findall(r"\{\d\}", entries[key])))
             if a != b:
                 errors.append(f"{cat.name}: placeholders of {key} differ: {a} vs {b}")
+        for key, text in entries.items():
+            if key and "%" in text:
+                errors.append(f"{cat.name}: {key}: no percent sign (Windows message table syntax)")
+    used = set()
+    for path in tracked_files():
+        if path.startswith("src/") and Path(path).suffix in {".cpp", ".hpp"} and (ROOT / path).is_file():
+            used |= set(re.findall(r'"((?:err|msg|help|warn)_[a-z0-9_]+)"', (ROOT / path).read_text(encoding="utf-8")))
+    for key in sorted(used - set(base)):
+        errors.append(f"en-US.po: key {key} is used in src/ but missing")
     for e in errors:
         print(e)
     print("source checks ok" if not errors else f"{len(errors)} problems")

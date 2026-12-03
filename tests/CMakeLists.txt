@@ -39,6 +39,9 @@ add_executable(wolng_tests ${WOLNG_UNIT_TESTS})
 target_link_libraries(wolng_tests PRIVATE
   "$<LINK_LIBRARY:WHOLE_ARCHIVE,${WOLNG_TESTED_LIBS}>"
   GTest::gtest GTest::gtest_main)
+if(WIN32)
+  target_link_libraries(wolng_tests PRIVATE wolng_messages)
+endif()
 target_include_directories(wolng_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_definitions(wolng_tests PRIVATE WOLNG_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/vectors"
                                               WOLNG_SOURCE_DIR="${PROJECT_SOURCE_DIR}")

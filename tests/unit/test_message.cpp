@@ -32,6 +32,8 @@ TEST(Message, BuiltinFallback)
 {
     EXPECT_EQ(builtin_text("err_key_bad_base32"), "The key is not valid Base32.");
     EXPECT_EQ(builtin_text("no_such_message"), "no_such_message");
+    EXPECT_EQ(builtin_index("err_ini_bad_section"), std::optional<std::size_t>(0));
+    EXPECT_FALSE(builtin_index("no_such_message"));
 }
 
 TEST(Message, Render)

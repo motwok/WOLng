@@ -9,6 +9,7 @@
 #include "platform/windows/loop_windows.hpp"
 #include "platform/windows/process_windows.hpp"
 #include "platform/windows/registry_store.hpp"
+#include "platform/windows/translator_windows.hpp"
 #include "unit/fakes.hpp"
 
 #include <gtest/gtest.h>
@@ -721,7 +722,24 @@ TEST_F(Win, ConsoleStopEventLogAndMisc)
     EXPECT_EQ(reported[1].first, EVENTLOG_WARNING_TYPE);
     EXPECT_EQ(reported[2].first, EVENTLOG_ERROR_TYPE);
 
-    EXPECT_FALSE(make_translator()->lookup("err_usage"));
+    EXPECT_TRUE(make_translator()->lookup("err_usage"));
+    const auto en = make_message_table_translator(MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US));
+    EXPECT_EQ(en->lookup("help_service"), builtin_text("help_service"));
+    const auto de = make_message_table_translator(MAKELANGID(LANG_GERMAN, SUBLANG_GERMAN));
+    EXPECT_EQ(de->lookup("err_key_missing"), "Schl\u00fcssel {1} gibt es nicht.");
+    EXPECT_FALSE(de->lookup("no_such_id"));
+    const auto at = make_message_table_translator(MAKELANGID(LANG_GERMAN, SUBLANG_GERMAN_AUSTRIAN));
+    EXPECT_EQ(at->lookup("err_key_missing"), de->lookup("err_key_missing"));
+    EXPECT_FALSE(make_message_table_translator(MAKELANGID(LANG_FRENCH, SUBLANG_FRENCH))->lookup("err_key_missing"));
+    // Event log entries show their only insertion string (LOG-1).
+    wchar_t* event = nullptr;
+    ASSERT_GT(
+        FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_HMODULE | FORMAT_MESSAGE_IGNORE_INSERTS,
+                       nullptr, event_id("forward_failed"), MAKELANGID(LANG_GERMAN, SUBLANG_GERMAN),
+                       reinterpret_cast<wchar_t*>(&event), 0, nullptr),
+        0U);
+    EXPECT_EQ(std::wstring(event), L"%1\r\n");
+    LocalFree(event);
     (void)is_admin();
     api.CheckTokenMembership = [](HANDLE, PSID, PBOOL member) -> BOOL {
         *member = TRUE;

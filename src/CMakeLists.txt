@@ -27,6 +27,23 @@ target_include_directories(wolng_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${WO
 wolng_target_settings(wolng_core)
 
 if(WIN32)
+  # Message table of all catalogs, embedded in every program (L10N-2, E-82).
+  get_filename_component(WOLNG_RC_DIR "${CMAKE_RC_COMPILER}" DIRECTORY)
+  find_program(WOLNG_MC mc HINTS "${WOLNG_RC_DIR}" REQUIRED)
+  file(GLOB WOLNG_CATALOGS CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/l10n/*.po")
+  add_custom_command(
+    OUTPUT "${WOLNG_GENERATED_DIR}/wolng_messages.rc"
+    COMMAND "${CMAKE_COMMAND}" -DLOG=${CMAKE_CURRENT_SOURCE_DIR}/core/log.cpp -DL10N=${PROJECT_SOURCE_DIR}/l10n
+            -DOUT=${WOLNG_GENERATED_DIR}/wolng_messages.mc -P "${PROJECT_SOURCE_DIR}/cmake/GenMessageTable.cmake"
+    COMMAND "${WOLNG_MC}" -h "${WOLNG_GENERATED_DIR}" -r "${WOLNG_GENERATED_DIR}"
+            "${WOLNG_GENERATED_DIR}/wolng_messages.mc"
+    DEPENDS ${WOLNG_CATALOGS} "${CMAKE_CURRENT_SOURCE_DIR}/core/log.cpp" "${PROJECT_SOURCE_DIR}/cmake/GenMessageTable.cmake"
+    COMMENT "Generating the Windows message table")
+  add_library(wolng_messages OBJECT "${WOLNG_GENERATED_DIR}/wolng_messages.rc")
+  target_include_directories(wolng_messages PRIVATE "${WOLNG_GENERATED_DIR}")
+endif()
+
+if(WIN32)
   add_library(wolng_platform STATIC
     platform/common.cpp
     platform/host_hooks.cpp
@@ -97,6 +114,9 @@ wolng_target_settings(wolng_sender)
 function(wolng_program name library)
   add_executable(${name} apps/${name}/main.cpp)
   target_link_libraries(${name} PRIVATE ${library})
+  if(WIN32)
+    target_link_libraries(${name} PRIVATE wolng_messages)
+  endif()
   wolng_target_settings(${name})
   if(NOT WIN32 AND NOT APPLE AND NOT WOLNG_COVERAGE)
     target_link_options(${name} PRIVATE -static-libstdc++ -static-libgcc)
@@ -143,4 +163,41 @@ elseif(APPLE)
 endif()
 if(WIN32)
   wolng_program(wolng-hyperv wolng_machines)
+endif()
+
+# Catalogs besides the message table compiled into the programs (L10N-2): gettext on Linux, a bundle on macOS.
+file(GLOB WOLNG_PO CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/l10n/*.po")
+set(WOLNG_LOCALE_OUTPUTS "")
+if(APPLE)
+  set(WOLNG_BUNDLE "${CMAKE_BINARY_DIR}/WOLng.bundle")
+  configure_file("${PROJECT_SOURCE_DIR}/packaging/macos/Info.plist" "${WOLNG_BUNDLE}/Contents/Info.plist" COPYONLY)
+  foreach(po IN LISTS WOLNG_PO)
+    get_filename_component(tag "${po}" NAME_WE)
+    string(REGEX REPLACE "-.*$" "" lang "${tag}")
+    set(strings "${WOLNG_BUNDLE}/Contents/Resources/${lang}.lproj/Localizable.strings")
+    add_custom_command(
+      OUTPUT "${strings}"
+      COMMAND "${CMAKE_COMMAND}" -DPO=${po} -DOUT=${strings} -P "${PROJECT_SOURCE_DIR}/cmake/GenStrings.cmake"
+      DEPENDS "${po}" "${PROJECT_SOURCE_DIR}/cmake/GenStrings.cmake")
+    list(APPEND WOLNG_LOCALE_OUTPUTS "${strings}")
+  endforeach()
+elseif(NOT WIN32)
+  find_program(WOLNG_MSGFMT msgfmt REQUIRED)
+  foreach(po IN LISTS WOLNG_PO)
+    get_filename_component(tag "${po}" NAME_WE)
+    if(NOT tag STREQUAL "en-US")
+      # Language only (de), so that every de_* locale finds it.
+      string(REGEX REPLACE "-.*$" "" lang "${tag}")
+      set(mo "${CMAKE_BINARY_DIR}/locale/${lang}/LC_MESSAGES/wolng.mo")
+      add_custom_command(
+        OUTPUT "${mo}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/locale/${lang}/LC_MESSAGES"
+        COMMAND "${WOLNG_MSGFMT}" -o "${mo}" "${po}"
+        DEPENDS "${po}")
+      list(APPEND WOLNG_LOCALE_OUTPUTS "${mo}")
+    endif()
+  endforeach()
+endif()
+if(WOLNG_LOCALE_OUTPUTS)
+  add_custom_target(wolng_locale ALL DEPENDS ${WOLNG_LOCALE_OUTPUTS})
 endif()

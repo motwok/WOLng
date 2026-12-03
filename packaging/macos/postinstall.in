@@ -1,0 +1,11 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Configuration folder root-only (SEC-1), then (re)load the LaunchDaemon (PKG-3).
+set -e
+install -d -m 0700 -o root -g wheel "/Library/Application Support/WOLng"
+plist=/Library/LaunchDaemons/@LABEL@.plist
+chown root:wheel "$plist"
+chmod 0644 "$plist"
+launchctl bootout system/@LABEL@ >/dev/null 2>&1 || true
+launchctl bootstrap system "$plist"
+exit 0

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- WOLng sender (PKG-1); adds the program folder to PATH. Built by build-windows.ps1. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="WOLng" Manufacturer="Emmo Emminghaus" Version="$(Version)"
+           UpgradeCode="4ACA2F62-71FE-4DFA-A0D2-59159AB7092A" Scope="perMachine" Compressed="yes">
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of WOLng is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/motwok/WOLng" />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="WOLng">
+        <Component Id="Sender">
+          <File Id="SenderExe" Source="$(Exe)" Name="wolng.exe" KeyPath="yes" />
+          <Environment Id="Path" Name="PATH" Value="[INSTALLFOLDER]" Part="last" Action="set" System="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+    <Feature Id="Main">
+      <ComponentRef Id="Sender" />
+    </Feature>
+  </Package>
+</Wix>

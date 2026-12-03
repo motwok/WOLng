@@ -231,7 +231,8 @@ TEST_F(Programs, KeyFromStandardInputAndAdminCheck)
     unset_env("WOLNG_TEST_ROOT");
     EXPECT_EQ(run({bin("wolng-hostd"), "version"}).exit_code, 0);
     const auto listed = run({bin("wolng-hostd"), "target", "list"});
-    EXPECT_TRUE(listed.exit_code == 0 || contains(listed.err, "administrator")) << listed.err;
+    // English or German message, depending on the UI language.
+    EXPECT_TRUE(listed.exit_code == 0 || contains(listed.err, "dministrator")) << listed.err;
     set_env("WOLNG_TEST_ROOT", root_);
 }
 

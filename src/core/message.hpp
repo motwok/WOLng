@@ -3,6 +3,7 @@
 
 #include "core/expected.hpp"
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -22,6 +23,10 @@ std::string format_text(std::string_view tmpl, const std::vector<std::string>& a
 
 // The en-US template compiled into the program (L10N-3 fallback); the id itself if unknown.
 std::string builtin_text(std::string_view id);
+
+// Position of the id in en-US.po; Windows message ids are catalog_message_base + position (L10N-2).
+inline constexpr unsigned catalog_message_base = 10000;
+std::optional<std::size_t> builtin_index(std::string_view id);
 
 // Template from the translator, else en-US, formatted with the arguments.
 std::string render(const Translator* translator, std::string_view id, const std::vector<std::string>& args = {});
