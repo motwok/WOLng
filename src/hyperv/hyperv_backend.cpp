@@ -266,8 +266,8 @@ PlatformList hyperv_platforms(const ServiceConfig& c, const PlatformDeps& deps)
     if (!c.hyperv_enabled.value_or(true)) {
         return {};
     }
-    return {native_platform("hyperv", c.hyperv_enabled, c.hyperv_timeout, std::make_shared<HyperVBackend>(connect_hyperv),
-                            deps)};
+    return {native_platform("hyperv", c.hyperv_enabled, c.hyperv_timeout,
+                            std::make_shared<HyperVBackend>(connect_hyperv), deps)};
 }
 #endif
 

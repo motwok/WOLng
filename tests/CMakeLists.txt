@@ -50,7 +50,8 @@ add_test(NAME wolng_tests COMMAND wolng_tests)
 
 add_executable(wolng_integration_tests integration/test_integration.cpp)
 target_link_libraries(wolng_integration_tests PRIVATE wolng_platform GTest::gtest GTest::gtest_main)
-target_compile_definitions(wolng_integration_tests PRIVATE WOLNG_BIN_DIR="$<TARGET_FILE_DIR:wolng>")
+target_compile_definitions(wolng_integration_tests PRIVATE WOLNG_BIN_DIR="$<TARGET_FILE_DIR:wolng>"
+                                                         WOLNG_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 add_dependencies(wolng_integration_tests wolng wolng-hostd wolng-relay)
 foreach(program wolng-vmd wolng-hyperv)
   if(TARGET ${program})

@@ -2,6 +2,7 @@
 // End-to-end tests with the built programs over loopback (TST-2). Host actions are only logged
 // (WOLNG_TEST_HOOKS); the store lives in a test directory or HKCU test key (WOLNG_TEST_ROOT).
 
+#include "core/mac.hpp"
 #include "core/text.hpp"
 #include "platform/platform.hpp"
 
@@ -10,6 +11,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -479,3 +481,243 @@ TEST_F(Programs, HyperVService)
     EXPECT_TRUE(contains(r.err, "executed")) << r.err;
 }
 #endif
+
+namespace {
+
+bool has_line(const std::string& log, const std::vector<std::string>& parts)
+{
+    for (const auto& line : split(log, '\n')) {
+        bool all = true;
+        for (const auto& p : parts) {
+            all = all && contains(line, p);
+        }
+        if (all) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+#if !defined(_WIN32)
+// W2 against a stand-in daemon with recorded Engine API responses (TST-3a, macOS runners have no Docker).
+TEST_F(Programs, DockerStandIn)
+{
+    if (run({"python3", "--version"}).exit_code != 0) {
+        GTEST_SKIP() << "no python3";
+    }
+    const auto sock = (dir_ / "docker.sock").string();
+    auto fake = start({"python3", std::string(WOLNG_SOURCE_DIR) + "/tests/integration/fake_docker.py", sock,
+                       std::string(WOLNG_SOURCE_DIR) + "/tests/data/docker"});
+    for (int i = 0; i < 50 && !std::filesystem::exists(sock); ++i) {
+        pause(100);
+    }
+    ASSERT_TRUE(std::filesystem::exists(sock));
+    const auto vmd = [&](std::vector<std::string> args) {
+        args.insert(args.begin(), bin("wolng-vmd"));
+        return run(args);
+    };
+    ASSERT_EQ(vmd({"config", "set", "general", "listen", "47330"}).exit_code, 0);
+    ASSERT_EQ(vmd({"config", "set", "host", "mac", "02:00:00:00:00:7F"}).exit_code, 0);
+    ASSERT_EQ(vmd({"config", "set", "docker", "socket", sock}).exit_code, 0);
+#if defined(__linux__)
+    ASSERT_EQ(vmd({"config", "set", "libvirt", "enabled", "no"}).exit_code, 0);
+#endif
+    const auto listed = vmd({"machine", "list"});
+    EXPECT_EQ(listed.exit_code, 0) << listed.err;
+    EXPECT_TRUE(contains(listed.out, "docker\tok\n")) << listed.out;
+    EXPECT_TRUE(contains(listed.out, "compose\tok\n")) << listed.out;
+    EXPECT_TRUE(contains(listed.out, "docker:web\tweb\t02:00:00:00:00:21,02:42:AC:12:00:02\trunning")) << listed.out;
+    EXPECT_TRUE(contains(listed.out, "compose:demo\tdemo\t02:42:00:00:00:10\trunning")) << listed.out;
+    ASSERT_EQ(vmd({"key", "generate", "3"}).exit_code, 0);
+    ASSERT_EQ(vmd({"target", "grant", "web", "3"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolng"), "key", "set", "3", key_of("wolng-vmd", "3")}).exit_code, 0);
+
+    set_env("WOLNG_TEST_EXIT_AFTER_MS", "60000");
+    auto service = start({bin("wolng-vmd"), "run", "-log-level", "debug"});
+    unset_env("WOLNG_TEST_EXIT_AFTER_MS");
+    pause(2000);
+    EXPECT_EQ(run({bin("wolng"), "02:00:00:00:00:21", "127.0.0.1:47330", "-keyid", "3", "-action", "reset"}).exit_code,
+              0);
+    EXPECT_EQ(run({bin("wolng"), "02:00:00:00:00:21", "127.0.0.1:47330", "-keyid", "3"}).exit_code, 0);
+    pause(1500);
+    stop_service(47330);
+    const auto r = wait(service);
+    EXPECT_EQ(r.exit_code, 0) << r.err;
+    EXPECT_TRUE(has_line(r.err, {"executed", "target=docker:web", "action=reset"})) << r.err;
+    EXPECT_TRUE(has_line(r.err, {"state_unchanged", "target=docker:web", "action=start"})) << r.err;
+
+    const int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    std::snprintf(addr.sun_path, sizeof addr.sun_path, "%s", sock.c_str());
+    ASSERT_EQ(connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr), 0);
+    const std::string quit = "POST /quit HTTP/1.1\r\nHost: docker\r\n\r\n";
+    EXPECT_EQ(write(fd, quit.data(), quit.size()), static_cast<ssize_t>(quit.size()));
+    char buffer[64];
+    (void)read(fd, buffer, sizeof buffer);
+    close(fd);
+    EXPECT_EQ(wait(fake).exit_code, 0);
+    std::ifstream requests(sock + ".log");
+    const std::string seen((std::istreambuf_iterator<char>(requests)), std::istreambuf_iterator<char>());
+    EXPECT_TRUE(contains(
+        seen, "POST /v1.43/containers/f7ca42df0ea02e6a71457df2de1ce43cf823e4d16d76a5519dc8d1111e249816/restart?t=0"))
+        << seen;
+}
+#endif
+
+// W1/W2 against the Docker Engine of the runner (TST-3a). Runs only with WOLNG_DOCKER_IMAGE set to an
+// image that has the command below (Linux busybox, Windows nanoserver); touches only its own containers.
+TEST_F(Programs, DockerEngine)
+{
+    const char* image_env = std::getenv("WOLNG_DOCKER_IMAGE");
+    if (image_env == nullptr || *image_env == '\0') {
+        GTEST_SKIP() << "WOLNG_DOCKER_IMAGE not set";
+    }
+    const std::string image = image_env;
+#if defined(_WIN32)
+    const std::string program = "wolng-hyperv";
+    const std::vector<std::string> command = {"ping", "-t", "localhost"};
+#else
+    const std::string program = "wolng-vmd";
+    const std::vector<std::string> command = {"sleep", "100000"};
+#endif
+    const auto id = std::to_string(process_id());
+    const std::string labeled = "wolng-it-label-" + id;
+    const std::string plain = "wolng-it-plain-" + id;
+    const std::string fixed = "wolng-it-fixed-" + id;
+    const std::string project = "wolngit" + id;
+    const std::string db = project + "-db-1";
+    const std::string app = project + "-app-1";
+    const std::string conflict = "AA:BB:CC:DD:EE:FF";
+    const std::vector<std::string> all = {labeled, plain, fixed, db, app};
+
+    const auto docker = [&](std::vector<std::string> args) {
+        args.insert(args.begin(), "docker");
+        return run(args);
+    };
+    const auto create = [&](std::vector<std::string> args) {
+        args.insert(args.begin(), {"create", "--stop-timeout", "1"});
+        args.push_back(image);
+        args.insert(args.end(), command.begin(), command.end());
+        const auto r = docker(args);
+        EXPECT_EQ(r.exit_code, 0) << r.err;
+    };
+    const auto state = [&](const std::string& name) {
+        return std::string(trim(docker({"inspect", "-f", "{{.State.Status}}", name}).out));
+    };
+    const auto wait_state = [&](const std::string& name, const std::string& wanted) {
+        for (int i = 0; i < 300 && state(name) != wanted; ++i) {
+            pause(100);
+        }
+        return state(name);
+    };
+    const auto remove_all = [&] {
+        for (const auto& name : all) {
+            docker({"rm", "-f", name});
+        }
+    };
+    const auto tool = [&](std::vector<std::string> args) {
+        args.insert(args.begin(), bin(program));
+        return run(args);
+    };
+    const auto send = [&](const std::string& mac, const std::string& action) {
+        EXPECT_EQ(run({bin("wolng"), mac, "127.0.0.1:47320", "-keyid", "4", "-action", action}).exit_code, 0);
+    };
+
+    remove_all();
+    create({"--name", labeled, "--label", "de.mo2000.wolng.mac=02:00:00:00:A0:01," + conflict});
+    create({"--name", plain});
+    ASSERT_EQ(docker({"start", plain}).exit_code, 0);
+#if !defined(_WIN32)
+    create({"--name", fixed, "--mac-address", "02:00:00:00:a0:02"});
+#endif
+    create(
+        {"--name", db, "--label", "com.docker.compose.project=" + project, "--label", "com.docker.compose.service=db"});
+    create({"--name", app, "--label", "com.docker.compose.project=" + project, "--label",
+            "com.docker.compose.service=app", "--label", "com.docker.compose.depends_on=db:service_started:false",
+            "--label", "de.mo2000.wolng.stack.mac=02:00:00:00:A0:03"});
+    const auto plain_mac = std::string(
+        trim(docker({"inspect", "-f", "{{range .NetworkSettings.Networks}}{{.MacAddress}}{{end}}", plain}).out));
+
+    ASSERT_EQ(tool({"config", "set", "general", "listen", "47320"}).exit_code, 0);
+    ASSERT_EQ(tool({"config", "set", "host", "mac", "02:00:00:00:00:8F"}).exit_code, 0);
+    ASSERT_EQ(tool({"config", "set", "machines", "shutdown_delay", "0"}).exit_code, 0);
+    ASSERT_EQ(tool({"config", "set", "machines", "restart_delay", "0"}).exit_code, 0);
+#if defined(_WIN32)
+    // Second owner of the conflicting MAC: a profile (no Hyper-V on runners, open question 1).
+    ASSERT_EQ(tool({"config", "set", "hyperv", "enabled", "no"}).exit_code, 0);
+    std::ofstream(dir_ / "list.cmd") << "@echo off\necho " << conflict << "\tother\tOther\n";
+    ASSERT_EQ(tool({"config", "set", "profile other", "list", "cmd.exe /c \"" + (dir_ / "list.cmd").string() + "\""})
+                  .exit_code,
+              0);
+#elif defined(__linux__)
+    // The domain "test" of the libvirt test driver has this MAC.
+    ASSERT_EQ(tool({"config", "set", "libvirt", "uri", "test:///default"}).exit_code, 0);
+#endif
+    const auto listed = tool({"machine", "list"});
+    EXPECT_EQ(listed.exit_code, 0) << listed.err;
+    EXPECT_TRUE(contains(listed.out, "docker\tok")) << listed.out;
+    EXPECT_TRUE(contains(listed.out, "compose\tok")) << listed.out;
+    EXPECT_TRUE(contains(listed.out, "docker:" + labeled + "\t" + labeled + "\t02:00:00:00:A0:01," + conflict))
+        << listed.out;
+    EXPECT_TRUE(contains(listed.out, "compose:" + project + "\t" + project + "\t02:00:00:00:A0:03\t")) << listed.out;
+#if !defined(_WIN32)
+    EXPECT_TRUE(contains(listed.out, "docker:" + fixed + "\t" + fixed + "\t")) << listed.out;
+    EXPECT_FALSE(plain_mac.empty());
+#endif
+    if (!plain_mac.empty()) {
+        EXPECT_TRUE(contains(listed.out, format_mac(*parse_mac(plain_mac)))) << listed.out;
+    }
+
+    ASSERT_EQ(tool({"key", "generate", "4"}).exit_code, 0);
+    for (const auto& target : {labeled, plain, "compose:" + project}) {
+        ASSERT_EQ(tool({"target", "grant", target, "4"}).exit_code, 0) << target;
+    }
+    ASSERT_EQ(run({bin("wolng"), "key", "set", "4", key_of(program, "4")}).exit_code, 0);
+
+    set_env("WOLNG_TEST_EXIT_AFTER_MS", "300000");
+    auto service = start({bin(program), "run", "-log-level", "debug"});
+    unset_env("WOLNG_TEST_EXIT_AFTER_MS");
+    pause(3000);
+    send("02:00:00:00:A0:01", "start");
+    EXPECT_EQ(wait_state(labeled, "running"), "running");
+    send("02:00:00:00:A0:01", "restart");
+    pause(3000);
+    send("02:00:00:00:A0:01", "stop");
+    EXPECT_EQ(wait_state(labeled, "exited"), "exited");
+    send("02:00:00:00:A0:01", "reset");
+    send("02:00:00:00:A0:03", "start");
+    EXPECT_EQ(wait_state(db, "running"), "running");
+    EXPECT_EQ(wait_state(app, "running"), "running");
+    send("02:00:00:00:A0:03", "shutdown");
+    EXPECT_EQ(wait_state(app, "exited"), "exited");
+    EXPECT_EQ(wait_state(db, "exited"), "exited");
+    if (!plain_mac.empty()) {
+        send(plain_mac, "shutdown-now");
+        EXPECT_EQ(wait_state(plain, "exited"), "exited");
+    }
+    send(conflict, "start");
+    pause(1500);
+    stop_service(47320);
+    const auto r = wait(service);
+    EXPECT_EQ(r.exit_code, 0) << r.err;
+    const auto& log = r.err;
+    EXPECT_TRUE(has_line(log, {"executed", "target=docker:" + labeled, "action=start"})) << log;
+    EXPECT_TRUE(has_line(log, {"executed", "target=docker:" + labeled, "action=restart"})) << log;
+    EXPECT_TRUE(has_line(log, {"executed", "target=docker:" + labeled, "action=stop"})) << log;
+    EXPECT_TRUE(has_line(log, {"state_unchanged", "target=docker:" + labeled, "action=reset"})) << log;
+    EXPECT_TRUE(has_line(log, {"executed", "target=compose:" + project, "action=start"})) << log;
+    EXPECT_TRUE(has_line(log, {"executed", "target=compose:" + project, "action=shutdown"})) << log;
+    EXPECT_TRUE(has_line(log, {"mac_conflict", "mac=" + conflict})) << log;
+    EXPECT_TRUE(has_line(log, {"discarded", "reason=ambiguous_target"})) << log;
+
+    // A container created again under its name keeps its grant (TGT-2); removed, it is missing (TGT-4).
+    docker({"rm", "-f", labeled});
+    create({"--name", labeled, "--label", "de.mo2000.wolng.mac=02:00:00:00:A0:01"});
+    EXPECT_TRUE(has_line(tool({"target", "list"}).out, {"docker:" + labeled, "\t4\t", "\tok"}));
+    docker({"rm", "-f", labeled});
+    EXPECT_TRUE(has_line(tool({"target", "list"}).out, {"docker:" + labeled, "\t4\t", "\tmissing"}));
+    remove_all();
+}

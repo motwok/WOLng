@@ -8,7 +8,7 @@
 Wake-on-LAN for virtual machines and hosts, with more than just "wake": start, shut down, stop, reset
 and restart, protected by a time-based one-time password that also covers the action.
 
-> **Status:** in development, no release yet.
+> **Status:** in development (0.x).
 
 ## Programs
 

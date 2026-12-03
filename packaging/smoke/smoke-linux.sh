@@ -15,6 +15,12 @@ fi
 test "$(wolng version)" = "wolng $version"
 test "$(wolng-relay version)" = "wolng-relay $version"
 test "$(stat -c %a /etc/wolng)" = 700
+# Type=notify: active only after READY=1 (TST-2). Containers without systemd skip this.
+if [ -d /run/systemd/system ]; then
+    systemctl start wolng-relay
+    systemctl is-active --quiet wolng-relay
+    systemctl stop wolng-relay
+fi
 
 wolng-relay key generate 1 >/dev/null
 key=$(wolng-relay key show 1)
