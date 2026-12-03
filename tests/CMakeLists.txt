@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+find_package(GTest CONFIG REQUIRED)
+
+set(WOLNG_UNIT_TESTS
+  unit/test_base32.cpp
+  unit/test_config.cpp
+  unit/test_cmdmod.cpp
+  unit/test_crypto.cpp
+  unit/test_docker.cpp
+  unit/test_hyperv.cpp
+  unit/test_ini.cpp
+  unit/test_keys.cpp
+  unit/test_libvirt.cpp
+  unit/test_log.cpp
+  unit/test_machines.cpp
+  unit/test_mac.cpp
+  unit/test_message.cpp
+  unit/test_net.cpp
+  unit/test_otp.cpp
+  unit/test_packet.cpp
+  unit/test_profile.cpp
+  unit/test_posix.cpp
+  unit/test_rate_limit.cpp
+  unit/test_receiver.cpp
+  unit/test_relay.cpp
+  unit/test_sender.cpp
+  unit/test_service_cli.cpp
+  unit/test_text.cpp
+  unit/test_verify.cpp
+  unit/test_windows.cpp)
+
+set(WOLNG_TESTED_LIBS wolng_relay,wolng_machines,wolng_sender,wolng_service,wolng_platform,wolng_core)
+if(TARGET wolng_libvirt)
+  set(WOLNG_TESTED_LIBS wolng_libvirt,${WOLNG_TESTED_LIBS})
+endif()
+
+add_executable(wolng_tests ${WOLNG_UNIT_TESTS})
+# Whole archives: every source file is in the test binary, so unused code shows up as uncovered.
+target_link_libraries(wolng_tests PRIVATE
+  "$<LINK_LIBRARY:WHOLE_ARCHIVE,${WOLNG_TESTED_LIBS}>"
+  GTest::gtest GTest::gtest_main)
+if(WIN32)
+  target_link_libraries(wolng_tests PRIVATE wolng_messages)
+endif()
+target_include_directories(wolng_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_definitions(wolng_tests PRIVATE WOLNG_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/vectors"
+                                              WOLNG_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+wolng_target_settings(wolng_tests)
+add_test(NAME wolng_tests COMMAND wolng_tests)
+
+add_executable(wolng_integration_tests integration/test_integration.cpp)
+target_link_libraries(wolng_integration_tests PRIVATE wolng_platform GTest::gtest GTest::gtest_main)
+target_compile_definitions(wolng_integration_tests PRIVATE WOLNG_BIN_DIR="$<TARGET_FILE_DIR:wolng>"
+                                                         WOLNG_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+add_dependencies(wolng_integration_tests wolng wolng-hostd wolng-relay)
+foreach(program wolng-vmd wolng-hyperv)
+  if(TARGET ${program})
+    add_dependencies(wolng_integration_tests ${program})
+  endif()
+endforeach()
+wolng_target_settings(wolng_integration_tests)
+add_test(NAME wolng_integration_tests COMMAND wolng_integration_tests)

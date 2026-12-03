@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#include "core/text.hpp"
+
+#include <gtest/gtest.h>
+
+using namespace wolng;
+
+TEST(Text, Trim)
+{
+    EXPECT_EQ(trim("  a b \t\r\n\v\f"), "a b");
+    EXPECT_EQ(trim(""), "");
+    EXPECT_EQ(trim("   "), "");
+}
+
+TEST(Text, Case)
+{
+    EXPECT_EQ(to_lower("AbC-1"), "abc-1");
+    EXPECT_EQ(to_upper("aBc-1"), "ABC-1");
+    EXPECT_TRUE(iequals("Yes", "yES"));
+    EXPECT_FALSE(iequals("yes", "ye"));
+    EXPECT_FALSE(iequals("yes", "yet"));
+}
+
+TEST(Text, SplitJoin)
+{
+    EXPECT_EQ(split("a,b,,c", ','), (std::vector<std::string>{"a", "b", "", "c"}));
+    EXPECT_EQ(split("", ','), (std::vector<std::string>{""}));
+    EXPECT_EQ(join({"a", "b"}, ", "), "a, b");
+    EXPECT_EQ(join({}, ", "), "");
+    EXPECT_TRUE(starts_with("abc", "ab"));
+    EXPECT_FALSE(starts_with("a", "ab"));
+}
+
+TEST(Text, ParseUint)
+{
+    EXPECT_EQ(parse_uint("0", 10), 0U);
+    EXPECT_EQ(parse_uint("10", 10), 10U);
+    EXPECT_EQ(parse_uint("18446744073709551615", UINT64_MAX), UINT64_MAX);
+    EXPECT_FALSE(parse_uint("11", 10));
+    EXPECT_FALSE(parse_uint("18446744073709551616", UINT64_MAX));
+    EXPECT_FALSE(parse_uint("", 10));
+    EXPECT_FALSE(parse_uint("-1", 10));
+    EXPECT_FALSE(parse_uint(" 1", 10));
+}
+
+TEST(Text, ParseBool)
+{
+    for (const char* t : {"yes", "TRUE", "1"}) {
+        EXPECT_EQ(parse_bool(t), true);
+    }
+    for (const char* f : {"No", "false", "0"}) {
+        EXPECT_EQ(parse_bool(f), false);
+    }
+    EXPECT_FALSE(parse_bool("2"));
+}
+
+TEST(Text, HexByte)
+{
+    EXPECT_EQ(hex_byte(0x0F), "0F");
+    EXPECT_EQ(hex_byte(0xA0), "A0");
+}
+
+TEST(Text, FormatUtc)
+{
+    EXPECT_EQ(format_utc(0), "1970-01-01T00:00:00Z");
+    EXPECT_EQ(format_utc(951782400), "2000-02-29T00:00:00Z");
+    EXPECT_EQ(format_utc(1796216523), "2026-12-02T13:02:03Z");
+    EXPECT_EQ(format_utc(-1), "1969-12-31T23:59:59Z");
+    EXPECT_EQ(format_utc(-62135596800), "0001-01-01T00:00:00Z");
+}

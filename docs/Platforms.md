@@ -1,0 +1,179 @@
+# Platforms
+
+`wolng-hyperv` (Windows) and `wolng-vmd` (Linux, macOS) control machines on several platforms at the
+same time:
+
+| Platform | Program | Targets |
+|---|---|---|
+| `hyperv` | `wolng-hyperv` | Hyper-V VMs |
+| `libvirt` | `wolng-vmd` on Linux | libvirt domains (KVM/QEMU and other libvirt drivers) |
+| `docker` | both | Docker containers |
+| `compose` | both | Docker Compose stacks |
+| your own profile | both | whatever your commands control |
+
+A packet names a MAC; the service looks it up in the machine lists of all platforms and in the MACs of
+its host. A MAC that belongs to more than one target is logged as `mac_conflict` when the lists are
+loaded, and packets for it are dropped (`ambiguous_target`).
+
+A platform that is not available (Hyper-V not installed, no libvirt library, Docker not running, the
+program of a profile missing) is logged as `platform_unavailable`; everything else keeps working.
+`machine list` shows every platform with `ok` or `unavailable` and the reason, then every machine:
+
+```
+$ sudo wolng-vmd machine list
+libvirt	ok
+docker	ok
+compose	ok
+libvirt:0f1e2d3c-…	web01	52:54:00:12:34:56	running
+docker:pihole	pihole	02:42:AC:11:00:05	running
+compose:nextcloud	nextcloud	02:00:00:00:10:01	exited
+```
+
+The packet only has to reach the service: send it to the address of the service host, or as broadcast
+into its network. The MAC in the packet only selects the target.
+
+## Hyper-V
+
+- Needs the Hyper-V role. The service runs as LocalSystem; `wolng-hyperv machine list` needs an elevated
+  prompt or membership in *Hyper-V Administrators*.
+- Target ID: `hyperv:<VM ID>` (the GUID of `Get-VM | Select Name, Id`). MACs: all network adapters of the
+  VM, static or dynamic. Hyper-V assigns a dynamic MAC only at the first start; until then the VM cannot
+  be found by MAC. Give it a static MAC (`Set-VMNetworkAdapter -StaticMacAddress`) to avoid that.
+- `start` also resumes a saved or paused VM. `stop` turns it off, `reset` resets it.
+- `shutdown`, `shutdown-now` and `restart` use the *Shutdown* integration service and need a guest that
+  answers it (Windows, or Linux with the Hyper-V integration services). While the guest boots or without
+  it, the action fails with a message instead of falling back to `stop`.
+
+## libvirt
+
+- Needs the libvirt library 8.0 or newer (`libvirt0` or `libvirt-libs`); `wolng-vmd` loads it when it
+  starts and works without it for the other platforms.
+- Connection: `[libvirt] uri`, default `qemu:///system`.
+- Target ID: `libvirt:<domain UUID>`. MACs: the `<mac address=…>` of every `<interface>` of the domain.
+- `start` starts a shut-off or crashed domain. `shutdown` and `shutdown-now` send an ACPI shutdown (the
+  guest decides), `stop` destroys (powers off), `reset` resets, `restart` reboots.
+
+## Docker
+
+Both programs use the Docker Engine API on `[docker] socket` (no Docker CLI needed).
+
+### Containers
+
+Target ID: `docker:<container name>`. A container is found by
+
+- the label `de.mo2000.wolng.mac` with one or more MACs separated by commas, and
+- the MAC addresses of the container in its Docker networks.
+
+Network MACs change whenever a container is created again (unless it has a fixed `mac_address`);
+labels do not. Use a label for containers that are recreated, for example by updates:
+
+```bash
+docker run -d --name pihole --label de.mo2000.wolng.mac=02:42:00:00:00:05 pihole/pihole
+```
+
+Any MAC works, as long as it is unique in your network; locally administered ones (second digit 2, 6, A
+or E) cannot clash with real hardware. The grant stays when the container is recreated with the same
+name. After `docker rm` the target is `missing`; WOLng never creates containers.
+
+Actions: `start`, `stop` (with the container's stop timeout, default 10 s) for `shutdown` and
+`shutdown-now`, `kill` for `stop`, `restart` without waiting for `reset`, `restart` for `restart`.
+
+### Compose stacks
+
+Target ID: `compose:<project>`. A stack is a target if at least one of its containers carries the label
+`de.mo2000.wolng.stack.mac`:
+
+```yaml
+services:
+  app:
+    image: nextcloud
+    depends_on: [db]
+    labels:
+      de.mo2000.wolng.stack.mac: "02:00:00:00:10:01"
+  db:
+    image: mariadb
+```
+
+- An action acts on every container of the project, like `docker compose start`, `stop`, `kill` and
+  `restart`. Start and restart follow `depends_on`; stop goes the other way round.
+- A stack counts as running if one of its containers runs; `start` then starts the others.
+- After `docker compose down` the stack is `missing` until it is created again.
+
+### Docker Desktop
+
+Docker Desktop runs only while a user is logged in and has started it; otherwise the platform is
+unavailable until it runs again.
+
+- Windows: the default `\\.\pipe\docker_engine` reaches Docker Desktop.
+- macOS: either turn on *Settings → Advanced → Allow the default Docker socket to be used*, or point the
+  service at the socket of the user:
+
+  ```bash
+  sudo wolng-vmd config set docker socket /Users/<name>/.docker/run/docker.sock
+  ```
+
+## Own profiles
+
+A profile turns commands into a platform: for VirtualBox, other hypervisors or your own scripts. The
+profile name is the platform name in the target ID; `hyperv`, `libvirt`, `docker` and `compose` are
+reserved.
+
+| Key | Meaning |
+|---|---|
+| `list` | required; prints one line per MAC: `MAC<Tab>ID<Tab>Name` |
+| `status` | prints the state in its first line; without it, actions run in any state |
+| `start`, `shutdown`, `shutdown_now`, `stop`, `reset`, `restart` | command per action; a missing one means the action is not supported |
+| `running_states` | states printed by `status` that mean "running"; list, default `running` |
+| `timeout` | seconds a command may run, default 60 |
+| `run_as` | `wolng-vmd` only: user to run the commands as, with their groups and `HOME`; default root |
+
+- A command is a program and its arguments, separated by spaces; `"…"` groups, `\"` and `\\` escape
+  inside. No shell is involved: pipes, `$VAR` or `*` need a script.
+- An argument that is exactly `{mac}`, `{id}` or `{name}` is replaced by the value of the target.
+- The program is found by its absolute path or the `PATH` of the service (macOS: `/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`).
+- Output of failed commands goes to the log; at `log_level = debug` also of successful ones.
+
+### Example: VirtualBox (Linux, macOS)
+
+VirtualBox keeps VMs per user, so the profile runs as that user. A small script provides the list and
+the state:
+
+```sh
+#!/bin/sh
+# /usr/local/bin/wolng-vbox: "list" prints MAC, UUID and name per network adapter; "state <uuid>" the state.
+case "$1" in
+list)
+    VBoxManage list vms | while read -r line; do
+        name=${line%\"*}
+        name=${name#\"}
+        uuid=${line##*\{}
+        uuid=${uuid%\}}
+        VBoxManage showvminfo "$uuid" --machinereadable |
+            sed -n 's/^macaddress[0-9]*="\(.*\)"$/\1/p' |
+            while read -r mac; do printf '%s\t%s\t%s\n' "$mac" "$uuid" "$name"; done
+    done
+    ;;
+state)
+    VBoxManage showvminfo "$2" --machinereadable | sed -n 's/^VMState="\(.*\)"$/\1/p'
+    ;;
+esac
+```
+
+```ini
+[profile vbox]
+run_as = alice
+list = /usr/local/bin/wolng-vbox list
+status = /usr/local/bin/wolng-vbox state {id}
+running_states = running
+start = VBoxManage startvm {id} --type headless
+shutdown = VBoxManage controlvm {id} acpipowerbutton
+shutdown_now = VBoxManage controlvm {id} acpipowerbutton
+stop = VBoxManage controlvm {id} poweroff
+reset = VBoxManage controlvm {id} reset
+```
+
+Targets are then `vbox:<uuid>`, for example `sudo wolng-vmd target grant vbox:<uuid> 1`, or by name:
+`sudo wolng-vmd target grant "My VM" 1`.
+
+On Windows a profile works the same way in `wolng-hyperv`, without `run_as`; scripts run through their
+interpreter, for example `list = powershell -NoProfile -File C:\Scripts\list.ps1`.

@@ -1,0 +1,231 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# WOLng messages, de-DE. Placeholders: {1}, {2}, ...
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: de_DE\n"
+
+msgid "err_ini_bad_section"
+msgstr "{1}: ungültige Abschnittsüberschrift"
+
+msgid "err_ini_bad_line"
+msgstr "{1}: erwartet wird \"Schlüssel = Wert\""
+
+msgid "err_ini_outside_section"
+msgstr "{1}: Eintrag außerhalb eines Abschnitts"
+
+msgid "err_cfg_unknown_section"
+msgstr "{1}: unbekannter Abschnitt [{2}]"
+
+msgid "err_cfg_unexpected_arg"
+msgstr "{1}: Abschnitt [{2}] hat kein Argument"
+
+msgid "err_cfg_bad_arg"
+msgstr "{1}: ungültiges Argument im Abschnitt [{2} {3}]"
+
+msgid "err_cfg_duplicate_section"
+msgstr "{1}: Abschnitt [{2}] kommt mehrfach vor"
+
+msgid "err_cfg_out_of_range"
+msgstr "{1}: {2} = {3} liegt außerhalb des Bereichs ({4} bis {5})"
+
+msgid "err_cfg_bad_value"
+msgstr "{1}: ungültiger Wert für {2}: {3}"
+
+msgid "err_cfg_unknown_key"
+msgstr "{1}: unbekannter Schlüssel {3} im Abschnitt [{2}]"
+
+msgid "err_cfg_duplicate_key"
+msgstr "{1}: {2} ist mehrfach gesetzt"
+
+msgid "err_cfg_duplicate_host_mac"
+msgstr "[host] mac {1} steht mehrfach in der Liste"
+
+msgid "err_cfg_protect_empty"
+msgstr "[relay] protect_mode = include braucht mindestens einen protect-Eintrag"
+
+msgid "err_key_bad_base32"
+msgstr "Der Schlüssel ist kein gültiges Base32."
+
+msgid "err_key_bad_length"
+msgstr "Der Schlüssel muss {1} bis {2} Byte lang sein."
+
+msgid "err_store_bad_section"
+msgstr "{1}: ungültiger Abschnitt"
+
+msgid "err_store_duplicate_section"
+msgstr "{1}: Abschnitt kommt mehrfach vor"
+
+msgid "err_store_bad_value"
+msgstr "{1}: ungültiger Wert für {2}"
+
+msgid "err_store_unknown_key"
+msgstr "{1}: unbekannter Schlüssel {2}"
+
+msgid "err_store_missing_secret"
+msgstr "{1}: secret fehlt"
+
+msgid "err_system"
+msgstr "{1} fehlgeschlagen: {2}"
+
+msgid "err_socket"
+msgstr "{1} für Port {2} ({3}) fehlgeschlagen: {4}"
+
+msgid "err_send"
+msgstr "Senden an {1} Port {2} fehlgeschlagen: {3}"
+
+msgid "err_send_socket"
+msgstr "Kein Sende-Socket für Schnittstelle {1}: {2}"
+
+msgid "err_resolve"
+msgstr "{1} lässt sich nicht auflösen: {2}"
+
+msgid "err_file"
+msgstr "{1} {2} fehlgeschlagen: {3}"
+
+msgid "err_not_trusted"
+msgstr "{1} muss dem Administrator (root) gehören und darf für andere nicht schreibbar sein (Schlüssel und Freigaben: nicht lesbar)."
+
+msgid "err_process_start"
+msgstr "{1} lässt sich nicht starten: {2}"
+
+msgid "err_process_timeout"
+msgstr "{1} ist nicht rechtzeitig fertig geworden."
+
+msgid "err_process_exit"
+msgstr "{1} endete mit Exit-Code {2}: {3}"
+
+msgid "err_no_socket"
+msgstr "Es konnte kein Empfangs-Socket geöffnet werden."
+
+msgid "err_usage"
+msgstr "Ungültige Kommandozeile. Siehe \"{1} help\"."
+
+msgid "err_not_admin"
+msgstr "Dieser Befehl braucht Administrator- bzw. root-Rechte."
+
+msgid "err_bad_setting"
+msgstr "Unbekannte Einstellung [{1}] {2}."
+
+msgid "err_key_exists"
+msgstr "Schlüssel {1} gibt es schon. Mit -force wird er ersetzt."
+
+msgid "err_key_missing"
+msgstr "Schlüssel {1} gibt es nicht."
+
+msgid "err_key_in_use"
+msgstr "Schlüssel {1} ist noch freigegeben für: {2}. Mit -force wird er trotzdem gelöscht."
+
+msgid "err_bad_target"
+msgstr "Unbekanntes Ziel: {1}"
+
+msgid "err_target_not_stored"
+msgstr "Für {1} sind keine Freigaben gespeichert."
+
+msgid "err_insecure_file"
+msgstr "{1} kann von anderen Benutzern gelesen oder geändert werden. Abhilfe: {2}"
+
+msgid "err_action_needs_key"
+msgstr "Die Aktion {1} braucht einen Schlüssel."
+
+msgid "warn_key_visible"
+msgstr "Warnung: Ein Schlüssel auf der Kommandozeile ist in der Prozessliste und im Shell-Verlauf sichtbar."
+
+msgid "msg_wait_ambiguous"
+msgstr "Der Code dieses Zeitschritts passt auch zu einer anderen Aktion; warte auf den nächsten Zeitschritt."
+
+msgid "msg_host_shutdown"
+msgstr "WOLng: Herunterfahren angefordert von {1}"
+
+msgid "msg_host_restart"
+msgstr "WOLng: Neustart angefordert von {1}"
+
+msgid "help_service"
+msgstr "Aufruf: {1} <Befehl>\n\n  run [-config <Datei>] [-log-level debug|info|warn|error]\n                      im Vordergrund ausführen (Strg+C beendet)\n  service             vom Dienstverwalter gestartet\n  config check        Konfiguration, Freigaben und Schlüssel prüfen\n  config show         wirksame Konfiguration anzeigen\n  config set <Abschnitt> <Schlüssel> <Wert>\n  key generate <Key-ID> [-comment <Text>] [-force]\n  key set <Key-ID> <Base32>|- [-comment <Text>]\n  key show <Key-ID>\n  key delete <Key-ID> [-force]\n  key list\n  target grant <Ziel> <Key-ID>...\n  target revoke <Ziel> <Key-ID>...\n  target start-without-totp <Ziel> yes|no\n  target remove <Ziel>\n  target list\n  machine list        Maschinen aller Plattformen (wolng-hyperv, wolng-vmd)\n  version\n  help"
+
+msgid "help_sender"
+msgstr "Aufruf: wolng <Name|MAC> [<Adresse>[:<Port>]] [-action start|shutdown|shutdown-now|stop|reset|restart]\n              [-config <Datei>] [-keyid <Key-ID>] [-key <Base32>|-] [-code <6 Ziffern>] [-port <Port>]\n       wolng key generate|set|show|delete|list ...\n       wolng target add <Name> <MAC> [<Adresse>[:<Port>]] [-keyid <Key-ID>]\n       wolng target remove <Name>\n       wolng target list\n       wolng version\n       wolng help"
+
+msgid "err_registry"
+msgstr "{1} {2} fehlgeschlagen: {3}"
+
+msgid "err_registry_type"
+msgstr "{1}: falscher Typ des Registry-Werts"
+
+msgid "err_registry_decrypt"
+msgstr "{1}: der Schlüssel lässt sich nicht entschlüsseln"
+
+msgid "err_service_console"
+msgstr "Dieses Programm startet der Dienstverwalter; auf der Konsole \"run\" verwenden ({1})."
+
+msgid "err_cfg_profile_incomplete"
+msgstr "Profil {1}: Der Schlüssel list fehlt."
+
+msgid "err_cmd_syntax"
+msgstr "Ungültiger Befehl: {1}"
+
+msgid "err_run_as"
+msgstr "{1} kann auf diesem System nicht als Benutzer {2} gestartet werden."
+
+msgid "err_unknown_user"
+msgstr "Unbekannter Benutzer {1}."
+
+msgid "err_platform_timeout"
+msgstr "{1}: keine Antwort innerhalb von {2} s."
+
+msgid "err_target_ambiguous"
+msgstr "{1} passt auf mehrere Maschinen: {2}"
+
+msgid "err_libvirt_missing"
+msgstr "libvirt ist nicht verfügbar: {1}"
+
+msgid "err_libvirt_symbol"
+msgstr "libvirt ist zu alt: Die Funktion {1} fehlt."
+
+msgid "err_libvirt_version"
+msgstr "libvirt {1} ist zu alt; nötig ist {2} oder neuer."
+
+msgid "err_libvirt"
+msgstr "{1} fehlgeschlagen: {2}"
+
+msgid "err_http"
+msgstr "Ungültige HTTP-Antwort: {1}"
+
+msgid "err_docker_connect"
+msgstr "Docker unter {1}: {2}"
+
+msgid "err_docker"
+msgstr "Docker antwortete {1}: {2}"
+
+msgid "err_docker_response"
+msgstr "Docker hat auf {1} unerwartet geantwortet."
+
+msgid "err_docker_api_old"
+msgstr "Docker Engine API {1} ist zu alt; nötig ist {2} oder neuer."
+
+msgid "err_docker_missing"
+msgstr "Kein Docker-Container für {1}."
+
+msgid "err_docker_stack"
+msgstr "Container fehlgeschlagen ({1}): {2}"
+
+msgid "err_hyperv_missing"
+msgstr "Hyper-V ist nicht installiert."
+
+msgid "err_hyperv_vm"
+msgstr "Hyper-V-VM {1} nicht gefunden."
+
+msgid "err_hyperv_return"
+msgstr "Hyper-V-Methode {1} lieferte {2}."
+
+msgid "err_hyperv_job"
+msgstr "Hyper-V-Auftrag {1} fehlgeschlagen ({2}): {3}"
+
+msgid "err_hyperv_no_shutdown"
+msgstr "VM {1} hat keinen laufenden Dienst zum Herunterfahren."
+
+msgid "err_wmi"
+msgstr "WMI-Fehler in {1}: {2}"
+
+msgid "err_hyperv_access"
+msgstr "Kein Zugriff auf Hyper-V: Mitgliedschaft in Administratoren oder Hyper-V-Administratoren nötig."

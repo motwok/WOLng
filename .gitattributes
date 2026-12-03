@@ -3,3 +3,5 @@
 *.cmd text eol=crlf
 *.bat text eol=crlf
 *.ps1 text eol=crlf
+# Recorded HTTP responses keep their CRLF bytes.
+tests/data/**/*.http -text

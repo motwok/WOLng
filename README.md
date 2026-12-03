@@ -8,7 +8,7 @@
 Wake-on-LAN for virtual machines and hosts, with more than just "wake": start, shut down, stop, reset
 and restart, protected by a time-based one-time password that also covers the action.
 
-> **Status:** in development, no release yet.
+> **Status:** in development (0.x).
 
 ## Programs
 
@@ -40,6 +40,16 @@ flowchart LR
 - Starting without a password can be allowed per target; every other action always needs a valid code.
 - Shutdown and restart wait a configurable time; the operating system announces it, and a valid start
   packet cancels it.
+
+## Documentation
+
+- [Install.md](docs/Install.md): packages for Windows, Linux and macOS, first setup, firewall,
+  Gatekeeper.
+- [Configuration.md](docs/Configuration.md): commands, targets and grants, every configuration key, relay,
+  log events.
+- [Platforms.md](docs/Platforms.md): Hyper-V, libvirt, Docker containers and Compose stacks (labels),
+  your own profiles.
+- [Sender.md](docs/Sender.md): sending, keys, codes from an authenticator app.
 
 ## Support Me
 
