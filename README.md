@@ -41,6 +41,16 @@ flowchart LR
 - Shutdown and restart wait a configurable time; the operating system announces it, and a valid start
   packet cancels it.
 
+## Documentation
+
+- [Install.md](docs/Install.md): packages for Windows, Linux and macOS, first setup, firewall,
+  Gatekeeper.
+- [Configuration.md](docs/Configuration.md): commands, targets and grants, every configuration key, relay,
+  log events.
+- [Platforms.md](docs/Platforms.md): Hyper-V, libvirt, Docker containers and Compose stacks (labels),
+  your own profiles.
+- [Sender.md](docs/Sender.md): sending, keys, codes from an authenticator app.
+
 ## Support Me
 
 If WOLng helps you, you can support it: [Buy Me a Coffee](https://ko-fi.com/motwok)
