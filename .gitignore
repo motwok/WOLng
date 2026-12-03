@@ -18,3 +18,7 @@ coverage*.xml
 .vscode/
 *.user
 .DS_Store
+LastCoverageResults.log
+
+# WiX extensions of the local tool
+/.wix/

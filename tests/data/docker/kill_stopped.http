@@ -1,0 +1,10 @@
+HTTP/1.1 409 Conflict
+Api-Version: 1.47
+Content-Type: application/json
+Docker-Experimental: false
+Ostype: linux
+Server: Docker/27.5.1 (linux)
+Date: Wed, 02 Dec 2026 15:47:30 GMT
+Content-Length: 133
+
+{"message":"cannot kill container: idle: container ad8224478fa3d81e85f0887fe8faac6b7c3128db976fb13f8c5ade88ac743bd7 is not running"}

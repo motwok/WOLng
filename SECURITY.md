@@ -65,7 +65,7 @@ These are documented properties of the protocol, **not** vulnerabilities on thei
 - **Authenticator apps** can produce codes for "start" only.
 - The **sender's key file** is protected like an SSH key: only the user (and on Windows SYSTEM and
   administrators) may read it; WOLng refuses to use it otherwise.
-- For Docker targets the services run the **Docker CLI** with access to the Docker daemon, which is
+- For Docker targets the services use the **Docker Engine API** through the daemon socket, which is
   equivalent to root on that host. They only start, stop, kill and restart existing containers and Compose
   stacks; they never create, remove or recreate containers. Anyone who can set the labels
   `de.mo2000.wolng.mac` or `de.mo2000.wolng.stack.mac` on a container chooses which MAC reaches it; the

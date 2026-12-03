@@ -1,0 +1,12 @@
+{
+  "name": "wolng",
+  "version-string": "0.0.0",
+  "builtin-baseline": "c3be54d72ec5fbddd98a516d54e6ccf1d9605251",
+  "dependencies": ["nlohmann-json"],
+  "features": {
+    "tests": {
+      "description": "Unit and integration tests",
+      "dependencies": ["gtest"]
+    }
+  }
+}

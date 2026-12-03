@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- One WOLng service (PKG-1, SVC-1, SVC-2). Built by build-windows.ps1 with -d Program, Service, Title,
+     Description, UpgradeCode, Version and Exe. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="$(Title)" Manufacturer="Emmo Emminghaus" Version="$(Version)" UpgradeCode="$(UpgradeCode)"
+           Scope="perMachine" Compressed="yes">
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of $(Title) is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/motwok/WOLng" />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="WOLng">
+        <Component Id="ServiceProgram">
+          <File Id="ServiceExe" Source="$(Exe)" Name="$(Program).exe" KeyPath="yes" />
+          <ServiceInstall Id="ServiceInstall" Name="$(Service)" DisplayName="$(Title)" Description="$(Description)"
+                          Type="ownProcess" Start="auto" Account="LocalSystem" ErrorControl="normal" Vital="yes"
+                          Arguments="service">
+            <util:ServiceConfig ServiceName="$(Service)" FirstFailureActionType="restart"
+                                SecondFailureActionType="restart" ThirdFailureActionType="restart"
+                                RestartServiceDelayInSeconds="60" ResetPeriodInDays="1" />
+          </ServiceInstall>
+          <ServiceControl Id="ServiceControl" Name="$(Service)" Start="install" Stop="both" Remove="uninstall"
+                          Wait="yes" />
+          <!-- Texts of the event log entries come from the message table in the program (LOG-1, L10N-2). -->
+          <util:EventSource Log="Application" Name="$(Service)" EventMessageFile="[#ServiceExe]"
+                            SupportsErrors="yes" SupportsWarnings="yes" SupportsInformationals="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+    <!-- Configuration of all services: administrators and SYSTEM only, stays on uninstall (SEC-1). Same
+         component in every service package. -->
+    <Component Id="ConfigKey" Guid="F365795D-1138-4238-808F-43A3AE895CD6" Directory="INSTALLFOLDER" Permanent="yes">
+      <RegistryKey Root="HKLM" Key="SOFTWARE\WOLng" ForceCreateOnInstall="yes">
+        <PermissionEx Sddl="O:BAG:SYD:P(A;CI;KA;;;BA)(A;CI;KA;;;SY)" />
+      </RegistryKey>
+    </Component>
+    <Feature Id="Main">
+      <ComponentRef Id="ServiceProgram" />
+      <ComponentRef Id="ConfigKey" />
+    </Feature>
+  </Package>
+</Wix>

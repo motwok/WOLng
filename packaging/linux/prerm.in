@@ -1,0 +1,11 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Stops the service on removal (deb: remove, rpm: 0), not on upgrade.
+case "$1" in
+remove | 0)
+    if [ -d /run/systemd/system ]; then
+        systemctl disable --now @WOLNG_UNIT@ >/dev/null 2>&1 || true
+    fi
+    ;;
+esac
+exit 0

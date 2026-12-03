@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[Unit]
+Description=WOLng host service
+Documentation=https://github.com/motwok/WOLng
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/wolng-hostd service
+Restart=on-failure
+RestartSec=60
+# Running commands of own profiles and a scheduled shutdown survive a stop (SVC-5).
+KillMode=process
+ProtectSystem=full
+PrivateTmp=yes
+ProtectHome=read-only
+
+[Install]
+WantedBy=multi-user.target
