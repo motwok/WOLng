@@ -22,7 +22,7 @@ try {
     }
 
     function Invoke-Wix([string] $Source, [string] $Msi, [string[]] $Defines) {
-        $arguments = @('build', '-ext', 'WixToolset.Util.wixext', '-arch', $Arch, '-o', $Msi, $Source)
+        $arguments = @('build', '-ext', 'WixToolset.Util.wixext', '-arch', $Arch, '-pdbtype', 'none', '-o', $Msi, $Source)
         foreach ($define in $Defines) { $arguments += @('-d', $define) }
         dotnet tool run wix @arguments
         if ($LASTEXITCODE -ne 0) { throw "wix build failed: $Msi" }
