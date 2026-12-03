@@ -72,8 +72,9 @@ jobs:
         if: matrix.image
         shell: bash
         run: |
-          # The Windows engine is sometimes not up yet when the job starts.
-          for i in $(seq 60); do docker version >/dev/null 2>&1 && break; sleep 2; done
+          # The Windows engine is sometimes not up yet, or not started at all, when the job starts.
+          [ "$RUNNER_OS" != Windows ] || powershell -NoProfile -Command 'Start-Service docker'
+          for i in $(seq 150); do docker version >/dev/null 2>&1 && break; sleep 2; done
           docker pull -q "$WOLNG_DOCKER_IMAGE"
       - name: Test with coverage
         if: runner.os != 'Windows' && matrix.coverage
