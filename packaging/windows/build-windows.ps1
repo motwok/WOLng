@@ -29,7 +29,7 @@ try {
     }
 
     $services = @(
-        @{ Program = 'wolng-hyperv'; Service = 'WOLngHyperV'; Title = 'WOLng Hyper-V service'
+        @{ Program = 'wolng-vmd'; Service = 'WOLngVM'; Title = 'WOLng VM service'
            Description = 'Starts and stops Hyper-V VMs, Docker containers and this host on WOLng packets.'
            UpgradeCode = '575B77F2-E716-44D7-9454-7EEE4772F11A' },
         @{ Program = 'wolng-relay'; Service = 'WOLngRelay'; Title = 'WOLng relay'

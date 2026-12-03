@@ -439,13 +439,13 @@ std::map<std::string, std::string> sections_of(const std::string& text)
 
 std::string_view program_name(ProgramKind kind)
 {
-    static constexpr std::string_view names[] = {"wolng-hyperv", "wolng-vmd", "wolng-relay", "wolng-hostd"};
+    static constexpr std::string_view names[] = {"wolng-vmd", "wolng-vmd", "wolng-relay", "wolng-hostd"};
     return names[static_cast<std::size_t>(kind)];
 }
 
 std::string_view service_key_name(ProgramKind kind)
 {
-    static constexpr std::string_view names[] = {"HyperV", "VM", "Relay", "Host"};
+    static constexpr std::string_view names[] = {"VM", "VM", "Relay", "Host"};
     return names[static_cast<std::size_t>(kind)];
 }
 

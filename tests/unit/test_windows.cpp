@@ -764,7 +764,7 @@ TEST_F(Win, ConsoleStopEventLogAndMisc)
     _putenv_s("WOLNG_TEST_ROOT", "WOLngUnitStore");
     EXPECT_EQ(make_service_store(ProgramKind::hostd)->describe(), "HKCU\\Software\\WOLngUnitStore\\Host\\Config");
     _putenv_s("WOLNG_TEST_ROOT", "");
-    EXPECT_EQ(make_service_store(ProgramKind::hyperv)->describe(), "HKLM\\SOFTWARE\\WOLng\\HyperV\\Config");
+    EXPECT_EQ(make_service_store(ProgramKind::hyperv)->describe(), "HKLM\\SOFTWARE\\WOLng\\VM\\Config");
     auto runner = make_process_runner(*loop);
     CaptureSink sink;
     Logger log(sink);

@@ -166,11 +166,7 @@ bool contains(const std::string& text, const std::string& part)
 
 TEST_F(Programs, VersionAndHelp)
 {
-#if defined(_WIN32)
-    for (const auto* p : {"wolng", "wolng-hostd", "wolng-relay", "wolng-hyperv"}) {
-#else
     for (const auto* p : {"wolng", "wolng-hostd", "wolng-relay", "wolng-vmd"}) {
-#endif
         const auto v = run({bin(p), "version"});
         EXPECT_EQ(v.exit_code, 0) << p;
         EXPECT_TRUE(contains(v.out, std::string(p) + " ")) << v.out;
@@ -429,7 +425,7 @@ TEST_F(Programs, HyperVService)
         return "cmd.exe /c \"" + (dir_ / name).string() + "\"";
     };
     const auto hv = [&](std::vector<std::string> args) {
-        args.insert(args.begin(), bin("wolng-hyperv"));
+        args.insert(args.begin(), bin("wolng-vmd"));
         return run(args);
     };
     ASSERT_EQ(hv({"config", "set", "general", "listen", "47310"}).exit_code, 0);
@@ -456,13 +452,13 @@ TEST_F(Programs, HyperVService)
     EXPECT_FALSE(contains(listed.out, "hyperv")) << listed.out;
     ASSERT_EQ(hv({"key", "generate", "6"}).exit_code, 0);
     ASSERT_EQ(hv({"target", "grant", "vm1", "6"}).exit_code, 0);
-    const auto key = key_of("wolng-hyperv", "6");
+    const auto key = key_of("wolng-vmd", "6");
     ASSERT_EQ(run({bin("wolng"), "key", "set", "6", key}).exit_code, 0);
     ASSERT_EQ(
         run({bin("wolng"), "target", "add", "vm", "02:00:00:00:00:61", "127.0.0.1:47310", "-keyid", "6"}).exit_code, 0);
 
     set_env("WOLNG_TEST_EXIT_AFTER_MS", "60000");
-    auto service = start({bin("wolng-hyperv"), "run", "-log-level", "debug"});
+    auto service = start({bin("wolng-vmd"), "run", "-log-level", "debug"});
     unset_env("WOLNG_TEST_EXIT_AFTER_MS");
     pause(2000);
     const auto wait_for = [&](bool exists) {
@@ -579,11 +575,10 @@ TEST_F(Programs, DockerEngine)
         GTEST_SKIP() << "WOLNG_DOCKER_IMAGE not set";
     }
     const std::string image = image_env;
+    const std::string program = "wolng-vmd";
 #if defined(_WIN32)
-    const std::string program = "wolng-hyperv";
     const std::vector<std::string> command = {"ping", "-t", "localhost"};
 #else
-    const std::string program = "wolng-vmd";
     const std::vector<std::string> command = {"sleep", "100000"};
 #endif
     const auto id = std::to_string(process_id());
