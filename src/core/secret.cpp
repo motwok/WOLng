@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#if defined(__APPLE__)
+// memset_s; must come before the first system header.
+#define __STDC_WANT_LIB_EXT1__ 1
+#endif
 #include "core/secret.hpp"
 
 #if defined(_WIN32)
 #include <windows.h>
-#elif defined(__APPLE__)
-#define __STDC_WANT_LIB_EXT1__ 1
-#include <string.h>
 #else
 #include <string.h>
 #endif
