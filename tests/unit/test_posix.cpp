@@ -74,6 +74,16 @@ struct Posix : ::testing::Test {
 
     static PosixLoop& posix(EventLoop& loop) { return static_cast<PosixLoop&>(loop); }
 
+    // kqueue sees only signals sent to the process, signalfd only those to the blocking thread.
+    static void signal_self(int s)
+    {
+#if defined(__APPLE__)
+        kill(getpid(), s);
+#else
+        raise(s);
+#endif
+    }
+
     // Runs the loop until stop() or a 10 s watchdog.
     static void run(EventLoop& loop)
     {
@@ -130,7 +140,7 @@ TEST_F(Posix, LoopProcessDirectoryAndSignals)
     }));
     ASSERT_TRUE(posix(*loop).watch_directory(dir, [&] {
         if (++events == 2) {
-            raise(SIGHUP);
+            signal_self(SIGHUP);
         }
     }));
     ASSERT_TRUE(posix(*loop).watch_signals({SIGHUP}, [&](int s) {
@@ -267,7 +277,12 @@ TEST_F(Posix, UdpErrors)
     EXPECT_FALSE(sender->send(ipv4(127, 0, 0, 1), 9, std::vector<std::uint8_t>(1), {}));
     api = saved_posix;
     // A send socket bound to an interface (SO_BINDTODEVICE / IP_BOUND_IF).
-    EXPECT_TRUE(sender->send(ipv4(127, 0, 0, 1), 9, std::vector<std::uint8_t>(1), "lo"));
+#if defined(__APPLE__)
+    const char* loopback = "lo0";
+#else
+    const char* loopback = "lo";
+#endif
+    EXPECT_TRUE(sender->send(ipv4(127, 0, 0, 1), 9, std::vector<std::uint8_t>(1), loopback));
     EXPECT_FALSE(sender->send(ipv4(127, 0, 0, 1), 9, std::vector<std::uint8_t>(1), "nosuchif0"));
 
 #if defined(__linux__)
@@ -765,9 +780,12 @@ TEST_F(Posix, NetworkMonitor)
     api.socket = [](int, int, int) { return -1; };
     EXPECT_FALSE(monitor->start(*loop, [] {}));
     api = saved_posix;
+#if defined(__linux__)
+    // Netlink only: the macOS route socket is not bound.
     api.bind = [](int, const sockaddr*, socklen_t) { return -1; };
     EXPECT_FALSE(monitor->start(*loop, [] {}));
     api = saved_posix;
+#endif
     api.getifaddrs = [](ifaddrs**) { return -1; };
     EXPECT_FALSE(monitor->interfaces());
 }
@@ -859,8 +877,8 @@ TEST_F(Posix, SystemGlue)
             loop->stop();
         },
         [&] { got.push_back("reload"); }));
-    raise(SIGHUP);
-    raise(SIGTERM);
+    signal_self(SIGHUP);
+    signal_self(SIGTERM);
     run(*loop);
     EXPECT_EQ(got, (std::vector<std::string>{"reload", "stop"}));
 }

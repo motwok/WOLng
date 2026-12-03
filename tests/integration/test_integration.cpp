@@ -330,10 +330,13 @@ TEST_F(Programs, ServiceMode)
     unset_env("NOTIFY_SOCKET");
     unset_env("WOLNG_TEST_EXIT_AFTER_MS");
     EXPECT_EQ(r.exit_code, 0) << r.err;
+#if defined(__linux__)
+    // launchd has no readiness message and logs to the unified log.
     EXPECT_TRUE(contains(r.err, "<6>started")) << r.err;
     char buffer[32] = {};
     EXPECT_EQ(recv(fd, buffer, sizeof buffer, MSG_DONTWAIT), 7);
     EXPECT_STREQ(buffer, "READY=1");
+#endif
     close(fd);
 #endif
 }
