@@ -248,7 +248,10 @@ jobs:
       - name: Smoke test (.rpm)
         if: runner.os == 'Linux'
         run: |
-          docker run --rm -v "$PWD:/w" -w /w mirror.gcr.io/library/fedora:41 \
+          # The mirror has a request quota; Docker Hub is the fallback.
+          image=mirror.gcr.io/library/fedora:45
+          docker pull -q "$image" || { image=docker.io/library/fedora:45; docker pull -q "$image"; }
+          docker run --rm -v "$PWD:/w" -w /w "$image" \
             sh -c 'dnf install -y -q python3 >/dev/null && sh packaging/smoke/smoke-linux.sh dist "$0"' "$VERSION"
       - name: Smoke test
         if: runner.os == 'macOS'
