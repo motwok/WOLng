@@ -45,14 +45,16 @@ TEST(Keys, SecretLifetime)
     EXPECT_TRUE(c.empty());
     c = b;
     EXPECT_EQ(c, a);
-    c = c;
+    Secret& same_c = c;
+    c = same_c;
     EXPECT_EQ(c, a);
     Secret d(std::move(c));
     EXPECT_EQ(d, a);
     Secret e;
     e = std::move(d);
     EXPECT_EQ(e, a);
-    e = std::move(e);
+    Secret& same_e = e;
+    e = std::move(same_e);
     e.clear();
     EXPECT_TRUE(e.empty());
     secure_zero(nullptr, 0);

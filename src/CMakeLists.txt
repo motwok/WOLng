@@ -76,6 +76,8 @@ elseif(APPLE)
     platform/macos/sockaddr_macos.cpp
     platform/macos/system_macos.cpp)
   target_link_libraries(wolng_platform PUBLIC wolng_core "-framework CoreFoundation" "-framework Security")
+  # IPV6_PKTINFO and IPV6_RECVPKTINFO.
+  target_compile_definitions(wolng_platform PUBLIC __APPLE_USE_RFC_3542)
 else()
   find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto)
   add_library(wolng_platform STATIC
