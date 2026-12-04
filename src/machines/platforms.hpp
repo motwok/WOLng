@@ -24,7 +24,7 @@ std::shared_ptr<MachinePlatform> native_platform(std::string name, const std::op
 // All platforms of W1/W2 in order: native, docker, compose, own profiles (MACH-1).
 PlatformList machine_platforms(const ServiceConfig& config, const PlatformDeps& deps, const NativeFactory& native);
 
-// main() of W1/W2: the machine service as receiver extension, machine list and target resolution.
+// main() of W1/W2: the machine service with the relay as receiver extension, machine list and target resolution.
 int machine_service_main(ProgramKind kind, int argc, char** argv, NativeFactory native);
 
 } // namespace wolng

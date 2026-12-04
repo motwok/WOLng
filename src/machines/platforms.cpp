@@ -3,6 +3,7 @@
 
 #include "cmdmod/command_platform.hpp"
 #include "docker/docker_backend.hpp"
+#include "relay/relay.hpp"
 
 namespace wolng {
 
@@ -37,7 +38,8 @@ int machine_service_main(ProgramKind kind, int argc, char** argv, NativeFactory 
         return std::make_unique<MachineService>(
             loop, log, system_clock(), translator, [&loop, &runner, &log, native](const ServiceConfig& c) {
                 return machine_platforms(c, PlatformDeps{loop, runner, log, thread_worker()}, native);
-            });
+            },
+            std::make_unique<Relay>(loop, make_udp_sender(), resolve_host, system_clock(), translator));
     };
     return service_main(kind, argc, argv, extension, [native](ServiceCliEnv& env) {
         env.list_machines = [native, &env](const ServiceConfig& c) {
