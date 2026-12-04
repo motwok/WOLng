@@ -152,6 +152,15 @@ protected:
         }
     }
 
+    // The same action to the same MAC again needs a new code (CHK-8): waits for the next time step.
+    void next_time_step()
+    {
+        const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                             std::chrono::system_clock::now().time_since_epoch())
+                             .count();
+        pause(static_cast<int>(30000 - now % 30000) + 200);
+    }
+
     // Test builds stop on this datagram (daemon.cpp).
     static void send_text(std::uint16_t port, const std::string& text)
     {
@@ -780,6 +789,7 @@ TEST_F(Programs, DockerEngine)
     EXPECT_EQ(wait_state(db, "exited"), "exited");
     // After down the stack is still a target and starts again (COMP-3).
     EXPECT_EQ(compose({"down"}).exit_code, 0);
+    next_time_step();
     send("02:00:00:00:A0:03", "start");
     EXPECT_EQ(wait_state(app, "running"), "running");
     if (!plain_mac.empty()) {
