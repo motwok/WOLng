@@ -21,6 +21,8 @@ enum class ProgramKind : std::uint8_t { hyperv, vmd, relay, hostd };
 
 std::string_view program_name(ProgramKind kind);     // wolng-vmd, ...
 std::string_view service_key_name(ProgramKind kind); // VM, Relay, Host (registry)
+// Relay functions: W3 and, for MACs of no machine, W1/W2 (RL-2, MACH-2).
+bool has_relay(ProgramKind kind);
 
 enum class KeyType : std::uint8_t { boolean, uinteger, level, listen, mac, forward, protect_mode, text, command };
 

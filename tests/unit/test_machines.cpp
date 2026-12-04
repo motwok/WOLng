@@ -294,6 +294,53 @@ TEST_F(Machines, Conflicts)
     b->loads.clear();
 }
 
+TEST_F(Machines, RelayForOtherMacs)
+{
+    struct FakeRelay : ReceiverExtension {
+        void configure(const ServiceConfig&, ReceiverContext&) override { ++configured; }
+        void handle(const Datagram&, const PacketParse& parse, Event, ReceiverContext&) override
+        {
+            handled.push_back(parse.packet->mac);
+        }
+        bool claims(const Mac&) const override { return false; }
+        void stop() override { stopped = true; }
+        int configured = 0;
+        std::vector<Mac> handled;
+        bool stopped = false;
+    };
+    auto owned = std::make_unique<FakeRelay>();
+    auto* relay = owned.get();
+    service = std::make_unique<MachineService>(
+        loop, log, clock, nullptr, [this](const ServiceConfig&) { return PlatformList{a, b}; }, std::move(owned));
+    MacSettings forwarded;
+    forwarded.mac = mac1;
+    forwarded.forward = std::vector<ForwardEntry>{};
+    config.macs.push_back(forwarded);
+    start();
+    EXPECT_EQ(relay->configured, 1);
+    // A machine wins over a forward entry of its MAC (MACH-2).
+    EXPECT_EQ(sink.field("mac_conflict", "targets"), "a:m1,forward");
+    EXPECT_EQ(sink.last("mac_conflict")->level, Level::warn);
+    packet(mac1);
+    EXPECT_EQ(a->performed.size(), 1U);
+    EXPECT_TRUE(relay->handled.empty());
+
+    // Not a machine after the reload: the relay decides.
+    packet(mac3);
+    EXPECT_TRUE(relay->handled.empty());
+    a->finish_load(std::vector<Machine>{{"m1", "One", {mac1}}});
+    b->finish_load(std::vector<Machine>{});
+    EXPECT_EQ(relay->handled, std::vector<Mac>{mac3});
+    packet(mac2); // no reload within 10 s
+    EXPECT_EQ(relay->handled, (std::vector<Mac>{mac3, mac2}));
+    EXPECT_EQ(sink.count("discarded"), 0U);
+
+    service->configure(config, context);
+    EXPECT_EQ(relay->configured, 2);
+    service->stop();
+    EXPECT_TRUE(relay->stopped);
+}
+
 TEST_F(Machines, PendingActions)
 {
     config.machine_shutdown_delay = 30;

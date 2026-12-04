@@ -131,8 +131,9 @@ std::string platform_signature(const ServiceConfig& c)
 }
 
 MachineService::MachineService(EventLoop& loop, Logger& log, const Clock& clock, const Translator* translator,
-                               PlatformFactory factory)
-    : loop_(loop), log_(log), clock_(clock), translator_(translator), factory_(std::move(factory))
+                               PlatformFactory factory, std::unique_ptr<ReceiverExtension> relay)
+    : loop_(loop), log_(log), clock_(clock), translator_(translator), factory_(std::move(factory)),
+      relay_(std::move(relay))
 {
 }
 
@@ -148,6 +149,9 @@ void MachineService::configure(const ServiceConfig& config, ReceiverContext& con
 {
     context_ = &context;
     config_ = config;
+    if (relay_) {
+        relay_->configure(config, context);
+    }
     auto signature = platform_signature(config);
     if (configured_ && signature == signature_) {
         return;
@@ -239,8 +243,10 @@ void MachineService::log_conflicts(const Slot& slot)
                 continue;
             }
             const bool host = config_.host_enabled && context_->host_macs().count(mac) != 0;
+            const auto* settings = config_.find_mac(mac);
+            const bool forward = settings != nullptr && settings->forward;
             const auto& targets = index_[mac];
-            if (!host && targets.size() < 2) {
+            if (!host && !forward && targets.size() < 2) {
                 continue;
             }
             std::vector<std::string> ids;
@@ -249,6 +255,9 @@ void MachineService::log_conflicts(const Slot& slot)
             }
             for (const auto& t : targets) {
                 ids.push_back(t.id);
+            }
+            if (forward) {
+                ids.emplace_back("forward");
             }
             Event e{"mac_conflict", host ? Level::error : Level::warn, {}};
             e.add("mac", format_mac(mac)).add("targets", join(ids, ","));
@@ -268,6 +277,15 @@ void MachineService::discard(Event event, std::string_view reason)
     event.level = discard_level(reason);
     event.add("reason", std::string(reason));
     log_.write(event);
+}
+
+void MachineService::unknown(const Datagram& d, const PacketParse& parse, Event event)
+{
+    if (relay_) {
+        relay_->handle(d, parse, std::move(event), *context_);
+        return;
+    }
+    discard(std::move(event), "unknown_target");
 }
 
 void MachineService::handle(const Datagram& d, const PacketParse& parse, Event event, ReceiverContext&)
@@ -301,7 +319,7 @@ void MachineService::process(const Datagram& d, const PacketParse& parse, Event 
                 return;
             }
         }
-        discard(std::move(event), "unknown_target");
+        unknown(d, parse, std::move(event));
         return;
     }
     if (it->second.size() > 1) {
@@ -457,6 +475,9 @@ void MachineService::stop()
     }
     pending_.clear();
     *alive_ = false;
+    if (relay_) {
+        relay_->stop();
+    }
 }
 
 std::vector<MachineListing> list_machines(const PlatformList& platforms, EventLoop& loop, const Translator* translator)

@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <cerrno>
+#include <deque>
 #include <map>
 #include <mutex>
 #include <stdexcept>
@@ -58,6 +59,11 @@ public:
 
     void run_events()
     {
+        while (!stopped_ && !left_.empty()) {
+            const auto ev = left_.front();
+            left_.pop_front();
+            dispatch(ev);
+        }
         struct kevent events[16];
         while (!stopped_) {
             const int n = mac_api().kevent(kq_, nullptr, 0, events, 16, nullptr);
@@ -67,9 +73,12 @@ public:
                 }
                 return;
             }
-            for (int i = 0; i < n && !stopped_; ++i) {
+            int i = 0;
+            for (; i < n && !stopped_; ++i) {
                 dispatch(events[i]);
             }
+            // kqueue does not deliver these again (EV_CLEAR, EV_ONESHOT); the next run() handles them.
+            left_.insert(left_.end(), events + i, events + n);
         }
     }
 
@@ -211,6 +220,7 @@ private:
 
     int kq_ = -1;
     std::atomic<bool> stopped_{false};
+    std::deque<struct kevent> left_;
     std::mutex mutex_;
     std::vector<std::function<void()>> posted_;
     std::map<Key, std::function<void()>> handlers_;

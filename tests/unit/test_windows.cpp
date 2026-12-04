@@ -149,6 +149,23 @@ TEST_F(Win, LoopPostTimersAndErrors)
     EXPECT_THROW(make_event_loop(), std::runtime_error);
 }
 
+TEST_F(Win, LoopKeepsEventsAfterStop)
+{
+    auto loop = make_event_loop();
+    int fired = 0;
+    for (int i = 0; i < 2; ++i) {
+        loop->add_timer(std::chrono::milliseconds(1), [&] {
+            ++fired;
+            loop->stop();
+        });
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    loop->run();
+    EXPECT_EQ(fired, 1);
+    loop->run(); // the second timer came with the first one
+    EXPECT_EQ(fired, 2);
+}
+
 TEST_F(Win, UdpRoundTrip)
 {
     auto loop = make_event_loop();

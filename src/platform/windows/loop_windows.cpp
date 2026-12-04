@@ -2,6 +2,7 @@
 #include "platform/windows/loop_windows.hpp"
 
 #include <atomic>
+#include <deque>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -51,15 +52,23 @@ public:
 
     void run_events()
     {
+        while (!stopped_ && !left_.empty()) {
+            const auto e = left_.front();
+            left_.pop_front();
+            dispatch(e);
+        }
         OVERLAPPED_ENTRY entries[16];
         while (!stopped_) {
             ULONG n = 0;
             if (!win_api().GetQueuedCompletionStatusEx(port_, entries, 16, &n, INFINITE, FALSE)) {
                 return;
             }
-            for (ULONG i = 0; i < n && !stopped_; ++i) {
+            ULONG i = 0;
+            for (; i < n && !stopped_; ++i) {
                 dispatch(entries[i]);
             }
+            // Dequeued completions are not delivered again; the next run() handles them.
+            left_.insert(left_.end(), entries + i, entries + n);
         }
     }
 
@@ -154,6 +163,7 @@ private:
 
     HANDLE port_ = nullptr;
     std::atomic<bool> stopped_{false};
+    std::deque<OVERLAPPED_ENTRY> left_;
     std::mutex mutex_;
     std::vector<std::function<void()>> posted_;
     std::map<TimerId, std::unique_ptr<TimerContext>> timers_;

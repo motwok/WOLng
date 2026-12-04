@@ -353,6 +353,7 @@ TEST_F(Programs, VmService)
     ASSERT_EQ(vmd({"config", "set", "general", "listen", "47300"}).exit_code, 0);
     ASSERT_EQ(vmd({"config", "set", "host", "mac", "02:00:00:00:00:5F"}).exit_code, 0);
     ASSERT_EQ(vmd({"config", "set", "docker", "socket", d + "/none.sock"}).exit_code, 0);
+    ASSERT_EQ(vmd({"config", "set", "relay", "forward", "127.0.0.1:47301"}).exit_code, 0);
 #if defined(__linux__)
     ASSERT_EQ(vmd({"config", "set", "libvirt", "uri", "test:///default"}).exit_code, 0);
 #endif
@@ -396,6 +397,7 @@ TEST_F(Programs, VmService)
         }
         return std::filesystem::exists(dir_ / "on") == on;
     };
+    EXPECT_EQ(run({bin("wolng"), "02:00:00:00:00:99", "127.0.0.1:47300"}).exit_code, 0); // relay (MACH-2)
     EXPECT_EQ(run({bin("wolng"), "vm"}).exit_code, 0);
     EXPECT_TRUE(wait_for(true));
     EXPECT_EQ(run({bin("wolng"), "vm"}).exit_code, 0); // already running
@@ -409,6 +411,8 @@ TEST_F(Programs, VmService)
     EXPECT_TRUE(contains(r.err, "cache_loaded platform=test machines=1")) << r.err;
     EXPECT_TRUE(contains(r.err, "info platform_unavailable platform=docker")) << r.err;
     EXPECT_TRUE(contains(r.err, "executed")) << r.err;
+    EXPECT_TRUE(contains(r.err, "forwarded")) << r.err;
+    EXPECT_TRUE(contains(r.err, "mac=02:00:00:00:00:99 to=127.0.0.1:473")) << r.err;
     EXPECT_TRUE(contains(r.err, "state_unchanged")) << r.err;
     EXPECT_TRUE(contains(r.err, "reason=action_not_supported")) << r.err;
     std::ifstream on_file(dir_ / "on");
@@ -432,6 +436,7 @@ TEST_F(Programs, HyperVService)
     ASSERT_EQ(hv({"config", "set", "host", "mac", "02:00:00:00:00:6F"}).exit_code, 0);
     ASSERT_EQ(hv({"config", "set", "hyperv", "enabled", "no"}).exit_code, 0);
     ASSERT_EQ(hv({"config", "set", "docker", "socket", R"(\\.\pipe\wolng-none)"}).exit_code, 0);
+    ASSERT_EQ(hv({"config", "set", "relay", "forward", "127.0.0.1:47311"}).exit_code, 0);
     const auto on = (dir_ / "on").string();
     ASSERT_EQ(hv({"config", "set", "profile test", "list", script("list.cmd", "echo 02:00:00:00:00:61\tvm1\tTest VM")})
                   .exit_code,
@@ -467,6 +472,7 @@ TEST_F(Programs, HyperVService)
         }
         return std::filesystem::exists(on) == exists;
     };
+    EXPECT_EQ(run({bin("wolng"), "02:00:00:00:00:99", "127.0.0.1:47310"}).exit_code, 0); // relay (MACH-2)
     EXPECT_EQ(run({bin("wolng"), "vm"}).exit_code, 0);
     EXPECT_TRUE(wait_for(true));
     EXPECT_EQ(run({bin("wolng"), "vm", "-action", "stop"}).exit_code, 0);
@@ -478,6 +484,8 @@ TEST_F(Programs, HyperVService)
     EXPECT_TRUE(contains(r.err, "cache_loaded platform=test machines=1")) << r.err;
     EXPECT_TRUE(contains(r.err, "info platform_unavailable platform=docker")) << r.err;
     EXPECT_TRUE(contains(r.err, "executed")) << r.err;
+    EXPECT_TRUE(contains(r.err, "forwarded")) << r.err;
+    EXPECT_TRUE(contains(r.err, "mac=02:00:00:00:00:99 to=127.0.0.1:473")) << r.err;
 }
 #endif
 

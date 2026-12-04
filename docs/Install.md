@@ -14,9 +14,9 @@ Which service goes where:
 | start and stop libvirt VMs (KVM/QEMU), Docker containers or Compose stacks on Linux | `wolng-vmd` |
 | start and stop Docker containers or Compose stacks on a Mac | `wolng-vmd` |
 | shut down or restart a computer without VMs | `wolng-hostd` |
-| wake machines in another network, or from the internet | `wolng-relay` in that network |
+| wake machines in another network, or from the internet | `wolng-relay` in that network, or `wolng-vmd` if it runs there anyway |
 
-`wolng-vmd` and `wolng-relay` can also shut down and restart their own host, so a host
+`wolng-relay` also shuts down and restarts its own host; `wolng-vmd` does that and relays too. So a host
 needs at most one WOLng service. Two services on one host must not listen on the same port.
 
 ## Requirements

@@ -294,15 +294,17 @@ TEST_F(Cli, Machines)
     EXPECT_EQ(run({"target", "grant", "02-00-00-00-00-08", "1"}), 0);
     EXPECT_EQ(run({"target", "grant", "db", "1"}), 0);
     EXPECT_EQ(run({"target", "grant", "nothing", "1"}), 1);
+    EXPECT_EQ(run({"target", "grant", "02:00:00:00:00:99", "1"}), 0); // relay target (RL-5)
     EXPECT_EQ(run({"target", "grant", "host", "1"}), 0);
     store.targets += "[target compose:gone]\nkeyids = 1\n";
     EXPECT_EQ(run({"target", "list"}), 0);
-    EXPECT_EQ(out.str(), "compose:gone\t-\t-\t1\tno\tmissing\n"
+    EXPECT_EQ(out.str(), "02:00:00:00:00:99\t02:00:00:00:00:99\t02:00:00:00:00:99\t1\tno\tok\n"
+                         "compose:gone\t-\t-\t1\tno\tmissing\n"
                          "docker:web\tweb\t02:00:00:00:00:08\t1\tno\tok\n"
                          "host\tmy host\t02:00:00:00:00:01\t1\tno\tok\n"
                          "libvirt:0f1e\tweb\t02:00:00:00:00:07\t1\tno\tok\n"
                          "libvirt:aa\tdb\t-\t1\tno\tok\n");
-    EXPECT_EQ(listings, 8); // once per command that needs it
+    EXPECT_EQ(listings, 9); // once per command that needs it
     store.config = "bad";
     EXPECT_EQ(run({"machine", "list"}), 1);
 }

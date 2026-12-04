@@ -128,6 +128,18 @@ TEST(Config, SchemaPerProgram)
     EXPECT_EQ(ids(load("[mac 02:00:00:00:00:01]\nforward = 1.2.3.4:9\n", ProgramKind::hostd)),
               (std::vector<std::string>{"err_cfg_unknown_key"}));
     EXPECT_TRUE(load("[host]\nenabled = no\n", ProgramKind::vmd).errors.empty());
+    for (auto kind : {ProgramKind::hyperv, ProgramKind::vmd}) {
+        EXPECT_TRUE(has_relay(kind));
+        const auto relay = load(
+            "[relay]\nforward = 10.0.0.255:9\n[mac 02:00:00:00:00:01]\nforward = 1.2.3.4:9\nstrip_password = yes\n",
+            kind);
+        EXPECT_TRUE(relay.errors.empty());
+        const auto text = format_config(relay.config, kind);
+        EXPECT_NE(text.find("[relay]\nforward = 10.0.0.255:9\n"), std::string::npos) << text;
+        EXPECT_NE(text.find("forward = 1.2.3.4:9\nstrip_password = yes\n"), std::string::npos) << text;
+    }
+    EXPECT_TRUE(has_relay(ProgramKind::relay));
+    EXPECT_FALSE(has_relay(ProgramKind::hostd));
 
     const auto hostd = format_config(default_config(), ProgramKind::hostd);
     EXPECT_EQ(hostd.find("enabled"), std::string::npos);
