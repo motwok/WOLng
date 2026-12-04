@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "core/text.hpp"
+#include "platform/platform.hpp"
 
 #include <gtest/gtest.h>
 
@@ -67,4 +68,15 @@ TEST(Text, FormatUtc)
     EXPECT_EQ(format_utc(1796216523), "2026-12-02T13:02:03Z");
     EXPECT_EQ(format_utc(-1), "1969-12-31T23:59:59Z");
     EXPECT_EQ(format_utc(-62135596800), "0001-01-01T00:00:00Z");
+}
+
+TEST(Platform, MergeEnvironment)
+{
+    EXPECT_EQ(merge_environment({"A=1", "B=2", "=C:=x"}, {"B=3", "D=4"}),
+              (std::vector<std::string>{"A=1", "=C:=x", "B=3", "D=4"}));
+#if defined(_WIN32)
+    EXPECT_EQ(merge_environment({"Path=a"}, {"PATH=b"}), (std::vector<std::string>{"PATH=b"}));
+#else
+    EXPECT_EQ(merge_environment({"Path=a"}, {"PATH=b"}), (std::vector<std::string>{"Path=a", "PATH=b"}));
+#endif
 }

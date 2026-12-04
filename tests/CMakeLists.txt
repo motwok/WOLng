@@ -6,6 +6,7 @@ set(WOLNG_UNIT_TESTS
   unit/test_config.cpp
   unit/test_cmdmod.cpp
   unit/test_crypto.cpp
+  unit/test_compose.cpp
   unit/test_docker.cpp
   unit/test_hyperv.cpp
   unit/test_ini.cpp

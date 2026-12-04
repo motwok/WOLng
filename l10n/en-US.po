@@ -206,8 +206,20 @@ msgstr "Docker Engine API {1} is too old; {2} or later is required."
 msgid "err_docker_missing"
 msgstr "No Docker container for {1}."
 
-msgid "err_docker_stack"
-msgstr "Containers failed ({1}): {2}"
+msgid "err_compose_version"
+msgstr "Docker Compose {1} is too old; {2} or later is required."
+
+msgid "err_compose_response"
+msgstr "Docker Compose sent an unexpected configuration for {1}."
+
+msgid "err_compose_duplicate"
+msgstr "The Compose project {1} is already defined in {2}."
+
+msgid "err_compose_pattern"
+msgstr "* and ? are only allowed in the last part of {1}."
+
+msgid "err_compose_missing"
+msgstr "No Compose project {1}."
 
 msgid "err_hyperv_missing"
 msgstr "Hyper-V is not installed."

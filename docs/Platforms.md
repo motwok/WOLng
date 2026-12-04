@@ -82,8 +82,10 @@ Actions: `start`, `stop` (with the container's stop timeout, default 10 s) for `
 
 ### Compose stacks
 
-Target ID: `compose:<project>`. A stack is a target if at least one of its containers carries the label
-`de.mo2000.wolng.stack.mac`:
+Target ID: `compose:<project>`. The module runs the Compose CLI (`docker compose`, 2.20 or later) with
+`DOCKER_HOST` set to `[docker] socket`. It knows the stacks in the directories of `[compose] stacks` and
+those of existing containers (label `com.docker.compose.project.working_dir`). A stack is a target if one of
+its services carries the label `de.mo2000.wolng.stack.mac` in the Compose file:
 
 ```yaml
 services:
@@ -96,10 +98,22 @@ services:
     image: mariadb
 ```
 
-- An action acts on every container of the project, like `docker compose start`, `stop`, `kill` and
-  `restart`. Start and restart follow `depends_on`; stop goes the other way round.
-- A stack counts as running if one of its containers runs; `start` then starts the others.
-- After `docker compose down` the stack is `missing` until it is created again.
+```ini
+[compose]
+stacks = /srv/nextcloud
+stacks = /srv/stacks/*
+```
+
+- Actions: `up -d` for `start`, `stop` for `shutdown` and `shutdown-now`, `kill` for `stop`,
+  `restart --timeout 0` for `reset`, `restart` for `restart`, each with `--project-directory` and
+  `--project-name`.
+- `start` runs unless every service has a running container; the other actions run if one container runs.
+- A stack from `[compose] stacks` stays a target after `docker compose down`, so `start` brings it up again;
+  a stack known only from its containers is `missing` once they are gone.
+- A directory whose Compose file fails `docker compose config`, or a second directory with the same project
+  name, is skipped with `stack_invalid` in the log.
+- The Compose CLI takes registry credentials from the Docker configuration of the service user (root or
+  SYSTEM).
 
 ### Docker Desktop
 

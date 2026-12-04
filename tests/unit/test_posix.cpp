@@ -553,7 +553,7 @@ TEST_F(Posix, ProcessRunner)
             loop->stop();
         }
     };
-    runner->run({"/bin/echo", "hi"}, std::chrono::seconds(10), collect);
+    runner->run_env({"sh", "-c", "echo $WOLNG_GREETING"}, {"WOLNG_GREETING=hi"}, std::chrono::seconds(10), collect);
     runner->run({"sh", "-c", "echo oops >&2; exit 3"}, std::chrono::seconds(10), collect);
     runner->run({"/nonexistent/program"}, std::chrono::seconds(10), collect);
     runner->run({"sh", "-c", "head -c 100000 /dev/zero"}, std::chrono::seconds(10), collect);

@@ -90,7 +90,12 @@ std::vector<SectionInfo> build_schema()
                  {key("enabled", KeyType::boolean, false, "docker-container"), key("socket", KeyType::text),
                   uint_key("timeout", 1, max_delay)},
                  {"docker-container", "docker-compose"}});
-    s.push_back({"compose", "Compose", ArgKind::none, {key("enabled", KeyType::boolean)}, {"docker-compose"}});
+    s.push_back(
+        {"compose",
+         "Compose",
+         ArgKind::none,
+         {key("enabled", KeyType::boolean), key("stacks", KeyType::text, true), key("command", KeyType::command)},
+         {"docker-compose"}});
     return s;
 }
 
@@ -343,6 +348,12 @@ private:
         } else if (section == "compose") {
             if (has("enabled")) {
                 c.compose_enabled = v["enabled"].flag;
+            }
+            if (has("stacks")) {
+                c.compose_stacks = v["stacks"].texts;
+            }
+            if (has("command") && !v["command"].texts.empty()) {
+                c.compose_command = v["command"].texts.front();
             }
         } else if (section == "hyperv" || section == "libvirt" || section == "docker") {
             const bool hyperv = section == "hyperv";
@@ -682,7 +693,13 @@ std::string format_config(const ServiceConfig& c, const ModuleNames& loaded)
         append_section(out, "docker", lines);
     }
     if (has("docker-compose")) {
-        append_section(out, "compose", {"enabled = " + yes_no(c.compose_enabled.value_or(true))});
+        lines.clear();
+        lines.push_back("enabled = " + yes_no(c.compose_enabled.value_or(true)));
+        for (const auto& s : c.compose_stacks) {
+            lines.push_back("stacks = " + s);
+        }
+        lines.push_back("command = " + c.compose_command);
+        append_section(out, "compose", lines);
     }
     if (has("command")) {
         for (const auto& p : c.profiles) {

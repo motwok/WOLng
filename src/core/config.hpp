@@ -112,6 +112,8 @@ struct ServiceConfig {
     std::uint32_t libvirt_timeout = 60;
     std::optional<bool> docker_enabled;
     std::optional<bool> compose_enabled;
+    std::vector<std::string> compose_stacks;        // COMP-2
+    std::string compose_command = "docker compose"; // COMP-1
     std::string docker_socket = default_docker_socket();
     std::uint32_t docker_timeout = 60;
 
