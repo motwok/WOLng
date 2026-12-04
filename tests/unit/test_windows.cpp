@@ -88,7 +88,7 @@ struct Win : ::testing::Test {
         if (trusted.empty()) {
             trusted = {administrators_sid(), system_sid(), current_user_sid()};
         }
-        return RegistryStore(HKEY_CURRENT_USER, key, ProgramKind::relay, trusted);
+        return RegistryStore(HKEY_CURRENT_USER, key, trusted);
     }
 
     void set_value(const std::wstring& path, const wchar_t* name, DWORD type, const void* data, DWORD size)
@@ -333,25 +333,26 @@ TEST_F(Win, NetworkMonitor)
 TEST_F(Win, RegistryConfig)
 {
     auto s = store();
-    EXPECT_EQ(s.describe(), "HKCU\\" + to_utf8(key) + "\\Relay\\Config");
+    EXPECT_EQ(s.describe(), "HKCU\\" + to_utf8(key) + "\\Config");
     EXPECT_TRUE(s.check_trust());
     EXPECT_TRUE(s.read_config()->document.sections.empty());
     EXPECT_TRUE(s.read_targets()->document.sections.empty());
     EXPECT_TRUE(s.read_keys()->document.sections.empty());
+    EXPECT_TRUE(s.read_secrets()->document.sections.empty());
 
-    const auto* general = find_section(ProgramKind::relay, "general");
-    const auto* relay = find_section(ProgramKind::relay, "relay");
-    const auto* mac = find_section(ProgramKind::relay, "mac");
-    ASSERT_TRUE(s.set_config(*general, "", *find_key(*general, "listen"), {"9", "10 @ 1"}));
-    ASSERT_TRUE(s.set_config(*general, "", *find_key(*general, "totp_window"), {"2"}));
-    ASSERT_TRUE(s.set_config(*general, "", *find_key(*general, "rebind"), {"no"}));
-    ASSERT_TRUE(s.set_config(*general, "", *find_key(*general, "log_level"), {"debug"}));
-    ASSERT_TRUE(s.set_config(*relay, "", *find_key(*relay, "forward"), {}));
-    ASSERT_TRUE(s.set_config(*mac, "02:00:00:00:00:01", *find_key(*mac, "shutdown_delay"), {"5"}));
+    const auto* general = find_section("general");
+    const auto* relay = find_section("relay");
+    const auto* mac = find_section("mac");
+    ASSERT_TRUE(s.set_config(*general, "", *find_key(*general, "listen"), "listen", {"9", "10 @ 1"}));
+    ASSERT_TRUE(s.set_config(*general, "", *find_key(*general, "totp_window"), "totp_window", {"2"}));
+    ASSERT_TRUE(s.set_config(*general, "", *find_key(*general, "rebind"), "rebind", {"no"}));
+    ASSERT_TRUE(s.set_config(*general, "", *find_key(*general, "log_level"), "log_level", {"debug"}));
+    ASSERT_TRUE(s.set_config(*relay, "", *find_key(*relay, "forward"), "forward", {}));
+    ASSERT_TRUE(s.set_config(*mac, "02:00:00:00:00:01", *find_key(*mac, "shutdown_delay"), "shutdown_delay", {"5"}));
     const auto parsed = s.read_config();
     ASSERT_TRUE(parsed);
     ASSERT_TRUE(parsed->errors.empty());
-    const auto loaded = load_config(parsed->document, ProgramKind::relay);
+    const auto loaded = load_config(parsed->document, all_modules());
     ASSERT_TRUE(loaded.errors.empty()) << loaded.errors[0].id;
     EXPECT_EQ(loaded.config.listen.size(), 2U);
     EXPECT_EQ(loaded.config.totp_window, 2U);
@@ -359,20 +360,20 @@ TEST_F(Win, RegistryConfig)
     EXPECT_EQ(loaded.config.log_level, Level::debug);
     ASSERT_EQ(loaded.config.macs.size(), 1U);
     EXPECT_EQ(loaded.config.macs[0].shutdown_delay, 5U);
-    ASSERT_TRUE(s.set_config(*general, "", *find_key(*general, "listen"), {}));
+    ASSERT_TRUE(s.set_config(*general, "", *find_key(*general, "listen"), "listen", {}));
 
     // Wrong types and unknown entries.
     const wchar_t text[] = L"x";
     const DWORD number = 1;
-    set_value(L"\\Relay\\Config\\General", L"totp_window", REG_SZ, text, sizeof text);
-    set_value(L"\\Relay\\Config\\General", L"rebind", REG_BINARY, &number, sizeof number);
-    set_value(L"\\Relay\\Config\\General", L"unknown", REG_DWORD, &number, sizeof number);
-    set_value(L"\\Relay\\Config\\Other", L"x", REG_SZ, text, sizeof text);
+    set_value(L"\\Config\\General", L"totp_window", REG_SZ, text, sizeof text);
+    set_value(L"\\Config\\General", L"rebind", REG_BINARY, &number, sizeof number);
+    set_value(L"\\Config\\General", L"unknown", REG_DWORD, &number, sizeof number);
+    set_value(L"\\Config\\Other", L"x", REG_SZ, text, sizeof text);
     const auto bad = s.read_config();
     ASSERT_TRUE(bad);
     EXPECT_EQ(bad->errors.size(), 2U);
     EXPECT_EQ(bad->errors[0].id, "err_registry_type");
-    const auto bad_load = load_config(bad->document, ProgramKind::relay);
+    const auto bad_load = load_config(bad->document, all_modules());
     EXPECT_FALSE(bad_load.errors.empty());
 
     auto& api = win_api();
@@ -380,21 +381,23 @@ TEST_F(Win, RegistryConfig)
     EXPECT_FALSE(s.read_config());
     EXPECT_FALSE(s.read_targets());
     EXPECT_FALSE(s.read_keys());
+    EXPECT_FALSE(s.read_secrets());
     EXPECT_FALSE(s.check_trust());
     api = saved;
     api.RegCreateKeyExW = [](HKEY, LPCWSTR, DWORD, LPWSTR, DWORD, REGSAM, const LPSECURITY_ATTRIBUTES, PHKEY,
                              LPDWORD) -> LSTATUS { return ERROR_ACCESS_DENIED; };
-    EXPECT_FALSE(s.set_config(*general, "", *find_key(*general, "rebind"), {"yes"}));
+    EXPECT_FALSE(s.set_config(*general, "", *find_key(*general, "rebind"), "rebind", {"yes"}));
     EXPECT_FALSE(s.write_targets({}));
     EXPECT_FALSE(s.write_keys({}));
+    EXPECT_FALSE(s.write_secrets({}));
     auto loop = make_event_loop();
     EXPECT_FALSE(s.watch(*loop, [] {}));
     api = saved;
     api.RegSetValueExW = [](HKEY, LPCWSTR, DWORD, DWORD, const BYTE*, DWORD) -> LSTATUS { return ERROR_ACCESS_DENIED; };
-    EXPECT_FALSE(s.set_config(*general, "", *find_key(*general, "rebind"), {"yes"}));
+    EXPECT_FALSE(s.set_config(*general, "", *find_key(*general, "rebind"), "rebind", {"yes"}));
     api = saved;
     api.RegDeleteValueW = [](HKEY, LPCWSTR) -> LSTATUS { return ERROR_ACCESS_DENIED; };
-    EXPECT_FALSE(s.set_config(*general, "", *find_key(*general, "listen"), {}));
+    EXPECT_FALSE(s.set_config(*general, "", *find_key(*general, "listen"), "listen", {}));
 }
 
 TEST_F(Win, RegistryTargetsKeysAndWatch)
@@ -414,16 +417,26 @@ TEST_F(Win, RegistryTargetsKeysAndWatch)
     EXPECT_EQ(read.keys.at(3).comment, "phone");
 
     const DWORD number = 1;
-    set_value(L"\\Relay\\Targets\\host", L"odd", REG_BINARY, &number, sizeof number);
+    set_value(L"\\Targets\\host", L"odd", REG_BINARY, &number, sizeof number);
     set_value(L"\\Keys\\3", L"Other", REG_DWORD, &number, sizeof number);
     set_value(L"\\Keys\\4", L"Secret", REG_BINARY, &number, sizeof number); // not DPAPI data
     EXPECT_EQ(s.read_targets()->errors.size(), 1U);
     EXPECT_EQ(s.read_keys()->errors.size(), 2U);
+    SecretMap secrets;
+    secrets["api"] = Secret(std::vector<std::uint8_t>{0x61, 0x62});
+    ASSERT_TRUE(s.write_secrets(secrets));
+    const auto secrets_read = load_secrets(s.read_secrets()->document);
+    ASSERT_TRUE(secrets_read.errors.empty());
+    EXPECT_EQ(secrets_read.secrets.at("api"), secrets["api"]);
+    set_value(L"\\Secrets\\api", L"Other", REG_DWORD, &number, sizeof number);
+    set_value(L"\\Secrets\\bad", L"Value", REG_BINARY, &number, sizeof number); // not DPAPI data
+    EXPECT_EQ(s.read_secrets()->errors.size(), 2U);
 
     auto& api = win_api();
     api.CryptProtectData = [](DATA_BLOB*, LPCWSTR, DATA_BLOB*, PVOID, CRYPTPROTECT_PROMPTSTRUCT*, DWORD,
                               DATA_BLOB*) -> BOOL { return FALSE; };
     EXPECT_FALSE(s.write_keys(keys));
+    EXPECT_FALSE(s.write_secrets(secrets));
     api = saved;
     // The parent key is created, a key below it is not.
     static int creates = 0;
@@ -436,6 +449,8 @@ TEST_F(Win, RegistryTargetsKeysAndWatch)
         return ::RegCreateKeyExW(root, path, r, c, o, sam, sa, out, d);
     };
     EXPECT_FALSE(s.write_keys(keys));
+    creates = 0;
+    EXPECT_FALSE(s.write_secrets(secrets));
     api = saved;
     api.RegSetValueExW = [](HKEY, LPCWSTR, DWORD, DWORD, const BYTE*, DWORD) -> LSTATUS { return ERROR_ACCESS_DENIED; };
     EXPECT_FALSE(s.write_targets(targets));
@@ -672,7 +687,7 @@ TEST_F(Win, ServiceDispatcher)
         return TRUE;
     };
     int stops = 0;
-    const int rc = run_service(ProgramKind::relay, [&](ServiceHost& host) {
+    const int rc = run_service([&](ServiceHost& host) {
         EXPECT_EQ(handler(SERVICE_CONTROL_STOP, 0, nullptr, nullptr), static_cast<DWORD>(NO_ERROR)); // no handler yet
         host.set_stop_handler([&] { ++stops; });
         host.ready();
@@ -688,14 +703,14 @@ TEST_F(Win, ServiceDispatcher)
     EXPECT_EQ(states.back(), static_cast<DWORD>(SERVICE_STOPPED));
 
     fail_register = true;
-    EXPECT_EQ(run_service(ProgramKind::relay, [](ServiceHost&) { return 0; }), 1);
+    EXPECT_EQ(run_service([](ServiceHost&) { return 0; }), 1);
     fail_register = false;
     api.StartServiceCtrlDispatcherW = [](const SERVICE_TABLE_ENTRYW*) -> BOOL {
         SetLastError(ERROR_FAILED_SERVICE_CONTROLLER_CONNECT);
         return FALSE;
     };
     ::testing::internal::CaptureStderr();
-    EXPECT_EQ(run_service(ProgramKind::relay, [](ServiceHost&) { return 0; }), 1);
+    EXPECT_EQ(run_service([](ServiceHost&) { return 0; }), 1);
     EXPECT_NE(::testing::internal::GetCapturedStderr().find("1063"), std::string::npos);
 }
 
@@ -724,14 +739,14 @@ TEST_F(Win, ConsoleStopEventLogAndMisc)
         return TRUE;
     };
     {
-        auto sink = make_service_sink(ProgramKind::hostd);
+        auto sink = make_service_sink();
         sink->write(Event{"started", Level::info, {}});
         sink->write(Event{"rate_limited", Level::warn, {}});
         sink->write(Event{"action_failed", Level::error, {}});
     }
     api = saved;
     {
-        auto real = make_service_sink(ProgramKind::hostd); // registers a real source handle
+        auto real = make_service_sink(); // registers a real source handle
         (void)real;
     }
     ASSERT_EQ(reported.size(), 3U);
@@ -779,9 +794,9 @@ TEST_F(Win, ConsoleStopEventLogAndMisc)
     _putenv_s("APPDATA", saved_appdata.c_str());
 
     _putenv_s("WOLNG_TEST_ROOT", "WOLngUnitStore");
-    EXPECT_EQ(make_service_store(ProgramKind::hostd)->describe(), "HKCU\\Software\\WOLngUnitStore\\Host\\Config");
+    EXPECT_EQ(make_service_store()->describe(), "HKCU\\Software\\WOLngUnitStore\\Config");
     _putenv_s("WOLNG_TEST_ROOT", "");
-    EXPECT_EQ(make_service_store(ProgramKind::hyperv)->describe(), "HKLM\\SOFTWARE\\WOLng\\VM\\Config");
+    EXPECT_EQ(make_service_store()->describe(), "HKLM\\SOFTWARE\\WOLng\\Config");
     auto runner = make_process_runner(*loop);
     CaptureSink sink;
     Logger log(sink);

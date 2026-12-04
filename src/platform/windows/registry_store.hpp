@@ -28,33 +28,33 @@ private:
     HKEY key_ = nullptr;
 };
 
-// Registry store of Windows (CFG-1, CFG-3, KEY-2): <base>\<Service>\Config|Targets and <base>\Keys,
-// secrets encrypted with DPAPI in the machine context.
+// Registry store of Windows (CFG-1, CFG-3, KEY-2, KEY-6): <base>\Config, Targets, Keys and Secrets;
+// keys and secrets encrypted with DPAPI in the machine context.
 class RegistryStore final : public ServiceStore {
 public:
     // trusted: SIDs (string form) that may own and write the base key (SEC-2).
-    RegistryStore(HKEY root, std::wstring base, ProgramKind kind, std::vector<std::wstring> trusted);
+    RegistryStore(HKEY root, std::wstring base, std::vector<std::wstring> trusted);
     ~RegistryStore() override;
 
     std::string describe() const override;
     Status check_trust() override;
     Expected<IniParse> read_config() override;
-    Status set_config(const SectionInfo& section, const std::string& arg, const KeyInfo& key,
+    Status set_config(const SectionInfo& section, const std::string& arg, const KeyInfo& key, const std::string& name,
                       const std::vector<std::string>& values) override;
     Expected<IniParse> read_targets() override;
     Status write_targets(const TargetMap& targets) override;
     Expected<IniParse> read_keys() override;
     Status write_keys(const KeyMap& keys) override;
+    Expected<IniParse> read_secrets() override;
+    Status write_secrets(const SecretMap& secrets) override;
     Status watch(EventLoop& loop, std::function<void()> on_change) override;
 
 private:
-    std::wstring service_path() const;
     std::string location(const std::wstring& path) const;
     void rearm();
 
     HKEY root_;
     std::wstring base_;
-    ProgramKind kind_;
     std::vector<std::wstring> trusted_;
     RegKey watch_key_;
     HANDLE watch_event_ = nullptr;

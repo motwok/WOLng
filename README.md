@@ -15,21 +15,17 @@ and restart, protected by a time-based one-time password that also covers the ac
 | Program | Runs on | What it does |
 |---|---|---|
 | `wolng` | Windows, Linux, macOS | Sends a packet with an action and a one-time password |
-| `wolng-vmd` | Windows (Hyper-V, Docker), Linux (libvirt, Docker), macOS (Docker) | Service: controls the VMs and the Docker containers and Compose stacks of the host, shuts down or restarts the host, relays like `wolng-relay` |
-| `wolng-relay` | Windows, Linux, macOS | Service: forwards packets into other networks, optionally checks them first, shuts down or restarts the host |
-| `wolng-hostd` | Windows, Linux, macOS | Service: shuts down or restarts its own computer |
+| `wolngd` | Windows, Linux, macOS | Service built from modules: shuts down or restarts its host (`host`), forwards packets into other networks (`relay`), controls Docker containers and Compose stacks (`docker-container`, `docker-compose`), Hyper-V VMs on Windows (`hyperv`), libvirt VMs on Linux (`libvirt`) and whatever your own command profiles control |
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  S[wolng] -->|UDP, magic packet + 6-byte password| R[wolng-relay]
-  S --> H[wolng-vmd]
+  S[wolng] -->|UDP, magic packet + 6-byte password| R[wolngd as relay]
+  S --> H[wolngd]
   R --> H
-  R --> D[wolng-hostd]
   H -->|start, shut down, stop, reset, restart| V[VMs, containers, stacks]
   H -->|shut down, restart| O[host]
-  D --> O
 ```
 
 - The packet is a standard magic packet (102 bytes) or a magic packet with a 6-byte SecureOn password
@@ -44,8 +40,8 @@ flowchart LR
 
 - [Install.md](docs/Install.md): packages for Windows, Linux and macOS, first setup, firewall,
   Gatekeeper.
-- [Configuration.md](docs/Configuration.md): commands, targets and grants, every configuration key, relay,
-  log events.
+- [Configuration.md](docs/Configuration.md): commands, targets and grants, modules and priorities, every
+  configuration key, relay, log events.
 - [Platforms.md](docs/Platforms.md): Hyper-V, libvirt, Docker containers and Compose stacks (labels),
   your own profiles.
 - [Sender.md](docs/Sender.md): sending, keys, codes from an authenticator app.

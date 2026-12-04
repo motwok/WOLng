@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+// Interface between wolngd and its modules (E-88, MOD-1 - MOD-5).
+
+#include "core/config.hpp"
+#include "core/secret.hpp"
+#include "core/verify.hpp"
+#include "platform/platform.hpp"
+
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace wolng {
+
+// Changes with every incompatible change of this header.
+inline constexpr std::uint32_t module_abi = 1;
+
+// A VM, container, stack, the host or a relayed MAC.
+struct Target {
+    std::string id; // full target id (TGT-2)
+    std::string name;
+    std::vector<Mac> macs;
+
+    bool operator==(const Target&) const = default;
+};
+
+// The answer to "is this your MAC?".
+struct Claim {
+    Target target;
+    // The module gets the raw packet in handle() and checks it itself (MOD-4).
+    bool raw = false;
+};
+
+struct Request {
+    Action action = Action::start;
+    bool with_totp = false;
+    std::chrono::seconds delay{0}; // own_delay modules only (WAIT-4)
+    IpAddress source;
+};
+
+struct Outcome {
+    enum class Kind : std::uint8_t { executed, unchanged, failed, canceled };
+    Kind kind = Kind::executed;
+    std::string state;          // unchanged: the state that rules the action out
+    std::optional<Error> error; // failed
+    std::string reason;         // failed: timeout, no_shutdown_component, ...
+    std::string out;            // command output (BM-5)
+    std::string err;
+
+    static Outcome unchanged(std::string state);
+    static Outcome failed(Error error, std::string reason = {});
+    static Outcome canceled();
+};
+
+// Runs a job on another thread (MACH-7).
+class Worker {
+public:
+    virtual ~Worker() = default;
+    virtual void start(std::function<void()> job) = 0;
+};
+
+// One detached thread per job.
+Worker& thread_worker();
+
+// What the core offers a module. Every call on the loop thread.
+class ModuleHost {
+public:
+    virtual ~ModuleHost() = default;
+    virtual Logger& log() = 0;
+    virtual EventLoop& loop() = 0;
+    virtual const Clock& clock() = 0;
+    virtual const Translator* translator() = 0;
+    virtual ProcessRunner& runner() = 0;
+    virtual Worker& worker() = 0;
+    // A secret of the store (KEY-6).
+    virtual std::optional<Secret> secret(std::string_view name) = 0;
+    // For raw claims: CHK-3 .. CHK-8 against a target id; nullopt: discarded and logged.
+    virtual std::optional<VerifyResult> check(const Datagram& d, const Packet& packet, const std::string& target_id,
+                                              Event& event) = 0;
+    virtual const std::vector<NetInterface>& interfaces() const = 0;
+    // The targets of a module changed: conflicts are logged again (MOD-3).
+    virtual void changed() = 0;
+};
+
+class Module {
+public:
+    virtual ~Module() = default;
+    // Module name; for a profile of the command module the profile name.
+    virtual const std::string& name() const = 0;
+    // The OS keeps the delay (WAIT-4): the core passes it to perform() instead of waiting.
+    virtual bool own_delay() const { return false; }
+
+    // The configuration was loaded or reloaded; checked by the core before.
+    virtual void configure(const ServiceConfig& config) = 0;
+
+    // From the current cache, without waiting.
+    virtual std::optional<Claim> claims(const Mac& mac) = 0;
+    // The MAC is unknown to all modules: may reload (MACH-2), then answers on the loop thread.
+    virtual void ask(const Mac& mac, std::function<void(std::optional<Claim>)> done) = 0;
+
+    // CHK-7
+    virtual bool supports(const Target& target, Action action, bool with_totp) const = 0;
+    // State check and execution (BM-4, DK-5).
+    virtual void perform(const Target& target, const Mac& mac, const Request& request,
+                         std::function<void(Outcome)> done) = 0;
+    // A raw claim; parse.packet is set.
+    virtual void handle(const Datagram& d, const PacketParse& parse, Event event);
+
+    // Targets for target scan and the management commands (TGT-3); an error: the module is unavailable.
+    virtual void list(std::function<void(Expected<std::vector<Target>>)> done) = 0;
+    virtual void state(const Target& target, std::function<void(Expected<std::string>)> done) = 0;
+
+    // The service ends (WAIT-3); late callbacks must not run after this.
+    virtual void stop() {}
+};
+
+using ModuleFactory = std::function<std::unique_ptr<Module>(ModuleHost& host)>;
+
+// The only exported symbol of a module binary (LOAD-3).
+struct ModuleEntry {
+    std::uint32_t abi;
+    const char* release; // must equal the release of wolngd
+    Module* (*create)(ModuleHost& host);
+    void (*destroy)(Module* module);
+};
+
+} // namespace wolng

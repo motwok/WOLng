@@ -8,6 +8,8 @@
 #include "core/replay.hpp"
 #include "core/verify.hpp"
 #include "platform/platform.hpp"
+#include "sdk/module.hpp"
+#include "service/router.hpp"
 
 #include <functional>
 #include <memory>
@@ -18,50 +20,25 @@
 
 namespace wolng {
 
-// What extensions (relay, machines) can use from the receiver.
-class ReceiverContext {
-public:
-    virtual ~ReceiverContext() = default;
-    // CHK-3 .. CHK-6 against a target id; logs discards. nullopt: discarded.
-    virtual std::optional<VerifyResult> check(const Datagram& d, const Packet& packet, const std::string& target_id,
-                                              Event& event) = 0;
-    virtual Logger& log() = 0;
-    virtual EventLoop& loop() = 0;
-    virtual const std::vector<NetInterface>& interfaces() const = 0;
-    virtual const ServiceConfig& config() const = 0;
-    virtual const std::set<Mac>& host_macs() const = 0;
-};
-
-class ReceiverExtension {
-public:
-    virtual ~ReceiverExtension() = default;
-    virtual void configure(const ServiceConfig& config, ReceiverContext& context) = 0;
-    // A packet whose MAC is not a host MAC (or the host function is off); parse.packet is set.
-    virtual void handle(const Datagram& d, const PacketParse& parse, Event event, ReceiverContext& context) = 0;
-    // MACs that belong to targets of the extension (MACH-3).
-    virtual bool claims(const Mac& mac) const = 0;
-    // The service ends (WAIT-3).
-    virtual void stop() {}
-};
-
 struct ReceiverDeps {
-    ProgramKind kind = ProgramKind::hostd;
     Logger* log = nullptr;
     const Clock* clock = nullptr;
     EventLoop* loop = nullptr;
     NetworkMonitor* network = nullptr;
     ServiceStore* store = nullptr;
-    HostControl* host = nullptr;
     const HmacSha1* hmac = nullptr;
     const Translator* translator = nullptr;
+    ProcessRunner* runner = nullptr;
+    Worker* worker = nullptr;
     std::function<std::unique_ptr<UdpListener>(std::function<void(const Datagram&)>)> make_listener;
-    ReceiverExtension* extension = nullptr;
+    std::vector<ModuleFactory> modules;
+    ProfileModuleFactory profiles;
     // Replaces (2w+1)*30 s after the start (CHK-8.3); tests only.
     std::optional<std::chrono::seconds> startup_window;
 };
 
-// Common service core of W1 - W4: sockets, packet checks, host function, reload (spec 5, 9, 10, 11).
-class Receiver final : public ReceiverContext {
+// The service core of wolngd: sockets, packet checks, reload and the modules (spec 5, 9, 11a).
+class Receiver final : public ModuleHost {
 public:
     explicit Receiver(ReceiverDeps deps);
     ~Receiver() override;
@@ -78,10 +55,16 @@ public:
                                       Event& event) override;
     Logger& log() override { return *deps_.log; }
     EventLoop& loop() override { return *deps_.loop; }
+    const Clock& clock() override { return *deps_.clock; }
+    const Translator* translator() override { return deps_.translator; }
+    ProcessRunner& runner() override { return *deps_.runner; }
+    Worker& worker() override { return *deps_.worker; }
+    std::optional<Secret> secret(std::string_view name) override;
     const std::vector<NetInterface>& interfaces() const override { return interfaces_; }
-    const ServiceConfig& config() const override { return config_; }
+    void changed() override { router_->changed(); }
 
-    const std::set<Mac>& host_macs() const override { return host_macs_; }
+    const ServiceConfig& config() const { return config_; }
+    const ModuleRouter& router() const { return *router_; }
     std::vector<std::string> endpoints() const;
 
 private:
@@ -89,28 +72,27 @@ private:
         ServiceConfig config;
         TargetMap targets;
         KeyMap keys;
+        SecretMap secrets;
     };
 
     Expected<Loaded> load();
     void apply(Loaded loaded);
     void network_changed();
-    void refresh_network();
     void update_sockets(bool log_failures);
     bool accepted(const Datagram& d) const;
     bool on_interface(std::uint32_t index, const IpAddress& address) const;
     bool is_broadcast_on(const Datagram& d) const;
-    void handle_host(const Datagram& d, const Packet& packet, Event event);
-    void execute_host(Action action, const Datagram& d, Event event);
     void log_discard(Event event, std::string_view reason);
 
     ReceiverDeps deps_;
     std::unique_ptr<UdpListener> listener_;
+    std::unique_ptr<ModuleRouter> router_;
     ServiceConfig config_;
     TargetMap targets_;
     KeyMap keys_;
+    SecretMap secrets_;
     std::optional<Level> level_override_;
     std::vector<NetInterface> interfaces_;
-    std::set<Mac> host_macs_;
     std::set<std::pair<std::uint16_t, Family>> failed_;
     KeyedBuckets failures_;
     std::optional<TokenBucket> global_failures_;

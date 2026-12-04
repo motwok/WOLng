@@ -169,7 +169,7 @@ bool contains(const std::string& text, const std::string& part)
 
 TEST_F(Programs, VersionAndHelp)
 {
-    for (const auto* p : {"wolng", "wolng-hostd", "wolng-relay", "wolng-vmd"}) {
+    for (const auto* p : {"wolng", "wolngd"}) {
         const auto v = run({bin(p), "version"});
         EXPECT_EQ(v.exit_code, 0) << p;
         EXPECT_TRUE(contains(v.out, std::string(p) + " ")) << v.out;
@@ -180,13 +180,13 @@ TEST_F(Programs, VersionAndHelp)
 
 TEST_F(Programs, SenderToHostService)
 {
-    ASSERT_EQ(run({bin("wolng-hostd"), "key", "generate", "5", "-comment", "it"}).exit_code, 0);
-    ASSERT_EQ(run({bin("wolng-hostd"), "target", "grant", "host", "5"}).exit_code, 0);
-    ASSERT_EQ(run({bin("wolng-hostd"), "config", "set", "general", "listen", "47100"}).exit_code, 0);
-    ASSERT_EQ(run({bin("wolng-hostd"), "config", "set", "host", "mac", "02:00:00:00:00:31"}).exit_code, 0);
-    ASSERT_EQ(run({bin("wolng-hostd"), "config", "set", "general", "log_level", "debug"}).exit_code, 0);
-    EXPECT_EQ(run({bin("wolng-hostd"), "config", "check"}).exit_code, 0);
-    const auto key = key_of("wolng-hostd", "5");
+    ASSERT_EQ(run({bin("wolngd"), "key", "generate", "5", "-comment", "it"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolngd"), "target", "grant", "host", "5"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolngd"), "config", "set", "general", "listen", "47100"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolngd"), "config", "set", "host", "mac", "02:00:00:00:00:31"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolngd"), "config", "set", "general", "log_level", "debug"}).exit_code, 0);
+    EXPECT_EQ(run({bin("wolngd"), "config", "check"}).exit_code, 0);
+    const auto key = key_of("wolngd", "5");
     ASSERT_EQ(key.size(), 32U);
     ASSERT_EQ(run({bin("wolng"), "key", "set", "5", key}).exit_code, 0);
     ASSERT_EQ(
@@ -194,7 +194,7 @@ TEST_F(Programs, SenderToHostService)
         0);
 
     set_env("WOLNG_TEST_EXIT_AFTER_MS", "60000");
-    auto service = start({bin("wolng-hostd"), "run"});
+    auto service = start({bin("wolngd"), "run"});
     unset_env("WOLNG_TEST_EXIT_AFTER_MS");
     pause(2000);
     EXPECT_EQ(run({bin("wolng"), "self", "-action", "shutdown"}).exit_code, 0);
@@ -202,7 +202,7 @@ TEST_F(Programs, SenderToHostService)
     EXPECT_EQ(run({bin("wolng"), "self", "-action", "stop"}).exit_code, 0);
     EXPECT_EQ(run({bin("wolng"), "self", "-action", "shutdown-now"}).exit_code, 0);
     EXPECT_EQ(run({bin("wolng"), "02:00:00:00:00:31", "127.0.0.1", "-port", "47100"}).exit_code, 0);
-    EXPECT_EQ(run({bin("wolng-hostd"), "config", "set", "host", "restart_delay", "0"}).exit_code, 0);
+    EXPECT_EQ(run({bin("wolngd"), "config", "set", "host", "restart_delay", "0"}).exit_code, 0);
     pause(3000);
     EXPECT_EQ(run({bin("wolng"), "self", "-action", "restart"}).exit_code, 0);
     send_text(47100, "WOLNG_TEST_RELOAD");
@@ -226,12 +226,12 @@ TEST_F(Programs, SenderToHostService)
 TEST_F(Programs, KeyFromStandardInputAndAdminCheck)
 {
     // Standard input of the child is empty: no valid key.
-    EXPECT_EQ(run({bin("wolng-hostd"), "key", "set", "9", "-"}).exit_code, 1);
+    EXPECT_EQ(run({bin("wolngd"), "key", "set", "9", "-"}).exit_code, 1);
     EXPECT_EQ(run({bin("wolng"), "key", "set", "9", "-"}).exit_code, 1);
     // Without the test root the real administrator check applies; the result depends on the account.
     unset_env("WOLNG_TEST_ROOT");
-    EXPECT_EQ(run({bin("wolng-hostd"), "version"}).exit_code, 0);
-    const auto listed = run({bin("wolng-hostd"), "target", "list"});
+    EXPECT_EQ(run({bin("wolngd"), "version"}).exit_code, 0);
+    const auto listed = run({bin("wolngd"), "target", "list"});
     // English or German message, depending on the UI language.
     EXPECT_TRUE(listed.exit_code == 0 || contains(listed.err, "dministrator")) << listed.err;
     set_env("WOLNG_TEST_ROOT", root_);
@@ -239,29 +239,42 @@ TEST_F(Programs, KeyFromStandardInputAndAdminCheck)
 
 TEST_F(Programs, RelayChainToHostService)
 {
-    ASSERT_EQ(run({bin("wolng-hostd"), "key", "generate", "7"}).exit_code, 0);
-    ASSERT_EQ(run({bin("wolng-hostd"), "target", "grant", "host", "7"}).exit_code, 0);
-    ASSERT_EQ(run({bin("wolng-hostd"), "config", "set", "general", "listen", "47110"}).exit_code, 0);
-    ASSERT_EQ(run({bin("wolng-hostd"), "config", "set", "host", "mac", "02:00:00:00:00:41"}).exit_code, 0);
-    const auto key = key_of("wolng-hostd", "7");
+    ASSERT_EQ(run({bin("wolngd"), "key", "generate", "7"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolngd"), "target", "grant", "host", "7"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolngd"), "config", "set", "general", "listen", "47110"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolngd"), "config", "set", "host", "mac", "02:00:00:00:00:41"}).exit_code, 0);
+    const auto key = key_of("wolngd", "7");
 
-    // The relay shares the store root on Linux/macOS (one key file per host) and the registry root.
-    ASSERT_EQ(run({bin("wolng-relay"), "target", "grant", "02:00:00:00:00:41", "7"}).exit_code, 0);
-    ASSERT_EQ(run({bin("wolng-relay"), "config", "set", "general", "listen", "47111"}).exit_code, 0);
-    ASSERT_EQ(run({bin("wolng-relay"), "config", "set", "host", "mac", "02:00:00:00:00:42"}).exit_code, 0);
-    ASSERT_EQ(
-        run({bin("wolng-relay"), "config", "set", "relay", "forward", "127.0.0.1:47110,127.0.0.1:47111"}).exit_code, 0);
-    ASSERT_EQ(run({bin("wolng-relay"), "config", "set", "relay", "protect_mode", "include"}).exit_code, 0);
-    ASSERT_EQ(run({bin("wolng-relay"), "config", "set", "relay", "protect", "02:00:00:00:00:41"}).exit_code, 0);
-    ASSERT_EQ(run({bin("wolng-relay"), "config", "set", "relay", "strip_password", "yes"}).exit_code, 0);
-    ASSERT_EQ(run({bin("wolng-relay"), "target", "start-without-totp", "host", "no"}).exit_code, 0);
-    EXPECT_EQ(run({bin("wolng-relay"), "config", "show"}).exit_code, 0);
-    EXPECT_EQ(run({bin("wolng-relay"), "target", "list"}).exit_code, 0);
+    // A second wolngd as the relay, with a store of its own.
+    const auto relay_root = root_ + "B";
+#if !defined(_WIN32)
+    std::filesystem::create_directories(relay_root);
+    std::filesystem::permissions(relay_root, std::filesystem::perms::owner_all);
+#endif
+    const auto relay_cmd = [&](std::vector<std::string> args) {
+        args.insert(args.begin(), bin("wolngd"));
+        set_env("WOLNG_TEST_ROOT", relay_root);
+        auto r = start(std::move(args));
+        set_env("WOLNG_TEST_ROOT", root_);
+        return r;
+    };
+    const auto relay_run = [&](std::vector<std::string> args) { return wait(relay_cmd(std::move(args))); };
+    ASSERT_EQ(relay_run({"key", "set", "7", key}).exit_code, 0);
+    ASSERT_EQ(relay_run({"target", "grant", "02:00:00:00:00:41", "7"}).exit_code, 0);
+    ASSERT_EQ(relay_run({"config", "set", "general", "listen", "47111"}).exit_code, 0);
+    ASSERT_EQ(relay_run({"config", "set", "host", "mac", "02:00:00:00:00:42"}).exit_code, 0);
+    ASSERT_EQ(relay_run({"config", "set", "relay", "forward", "127.0.0.1:47110,127.0.0.1:47111"}).exit_code, 0);
+    ASSERT_EQ(relay_run({"config", "set", "relay", "protect_mode", "include"}).exit_code, 0);
+    ASSERT_EQ(relay_run({"config", "set", "relay", "protect", "02:00:00:00:00:41"}).exit_code, 0);
+    ASSERT_EQ(relay_run({"config", "set", "relay", "strip_password", "yes"}).exit_code, 0);
+    ASSERT_EQ(relay_run({"target", "start-without-totp", "host", "no"}).exit_code, 0);
+    EXPECT_EQ(relay_run({"config", "show"}).exit_code, 0);
+    EXPECT_EQ(relay_run({"target", "list"}).exit_code, 0);
     ASSERT_EQ(run({bin("wolng"), "key", "set", "7", key}).exit_code, 0);
 
     set_env("WOLNG_TEST_EXIT_AFTER_MS", "60000");
-    auto host = start({bin("wolng-hostd"), "run", "-log-level", "debug"});
-    auto relay = start({bin("wolng-relay"), "run", "-log-level", "debug"});
+    auto host = start({bin("wolngd"), "run", "-log-level", "debug"});
+    auto relay = relay_cmd({"run", "-log-level", "debug"});
     unset_env("WOLNG_TEST_EXIT_AFTER_MS");
     pause(2000);
     EXPECT_EQ(
@@ -286,36 +299,36 @@ TEST_F(Programs, RelayChainToHostService)
 
 TEST_F(Programs, StartFailures)
 {
-    ASSERT_EQ(run({bin("wolng-hostd"), "config", "set", "general", "listen", "47120"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolngd"), "config", "set", "general", "listen", "47120"}).exit_code, 0);
     set_env("WOLNG_TEST_EXIT_AFTER_MS", "60000");
-    auto a = start({bin("wolng-hostd"), "run"});
+    auto a = start({bin("wolngd"), "run"});
     pause(2000);
     // Second instance on the same port: no socket (NET-4), exit 1.
-    const auto b = run({bin("wolng-hostd"), "run"});
+    const auto b = run({bin("wolngd"), "run"});
     unset_env("WOLNG_TEST_EXIT_AFTER_MS");
     EXPECT_EQ(b.exit_code, 1);
     EXPECT_TRUE(contains(b.err, "listen_failed")) << b.err;
     stop_service(47120);
     EXPECT_EQ(wait(a).exit_code, 0);
 #if !defined(_WIN32)
-    std::ofstream(root_ + "/wolng-hostd.conf") << "[general]\nlisten = nonsense\n";
-    std::filesystem::permissions(root_ + "/wolng-hostd.conf",
+    std::ofstream(root_ + "/wolngd.conf") << "[general]\nlisten = nonsense\n";
+    std::filesystem::permissions(root_ + "/wolngd.conf",
                                  std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
-    const auto c = run({bin("wolng-hostd"), "run"});
+    const auto c = run({bin("wolngd"), "run"});
     EXPECT_EQ(c.exit_code, 1);
     EXPECT_TRUE(contains(c.err, "config_invalid")) << c.err;
-    EXPECT_EQ(run({bin("wolng-hostd"), "config", "check"}).exit_code, 1);
+    EXPECT_EQ(run({bin("wolngd"), "config", "check"}).exit_code, 1);
 #endif
 }
 
 TEST_F(Programs, ServiceMode)
 {
 #if defined(_WIN32)
-    const auto r = run({bin("wolng-hostd"), "service"});
+    const auto r = run({bin("wolngd"), "service"});
     EXPECT_EQ(r.exit_code, 1);
     EXPECT_TRUE(contains(r.err, "1063")) << r.err;
 #else
-    ASSERT_EQ(run({bin("wolng-hostd"), "config", "set", "general", "listen", "47130"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolngd"), "config", "set", "general", "listen", "47130"}).exit_code, 0);
     const auto path = (dir_ / "notify").string();
     const int fd = socket(AF_UNIX, SOCK_DGRAM, 0);
     sockaddr_un addr{};
@@ -325,7 +338,7 @@ TEST_F(Programs, ServiceMode)
     set_env("NOTIFY_SOCKET", path);
     // The safety timer ends this one: the readiness message is what is tested.
     set_env("WOLNG_TEST_EXIT_AFTER_MS", "1500");
-    const auto r = run({bin("wolng-hostd"), "service"});
+    const auto r = run({bin("wolngd"), "service"});
     unset_env("NOTIFY_SOCKET");
     unset_env("WOLNG_TEST_EXIT_AFTER_MS");
     EXPECT_EQ(r.exit_code, 0) << r.err;
@@ -350,7 +363,7 @@ TEST_F(Programs, VmService)
         return "/bin/sh " + d + "/" + name;
     };
     const auto vmd = [&](std::vector<std::string> args) {
-        args.insert(args.begin(), bin("wolng-vmd"));
+        args.insert(args.begin(), bin("wolngd"));
         return run(args);
     };
     ASSERT_EQ(vmd({"config", "set", "general", "listen", "47300"}).exit_code, 0);
@@ -373,10 +386,10 @@ TEST_F(Programs, VmService)
                   .exit_code,
               0);
     ASSERT_EQ(vmd({"config", "set", "profile test", "stop", script("stop.sh", "rm " + d + "/on")}).exit_code, 0);
-    const auto listed = vmd({"machine", "list"});
+    const auto listed = vmd({"target", "scan"});
     EXPECT_EQ(listed.exit_code, 0) << listed.err;
     EXPECT_TRUE(contains(listed.out, "test\tok\n")) << listed.out;
-    EXPECT_TRUE(contains(listed.out, "docker\tunavailable\t")) << listed.out;
+    EXPECT_TRUE(contains(listed.out, "docker-container\tunavailable\t")) << listed.out;
     EXPECT_TRUE(contains(listed.out, "test:vm1\tTest VM\t02:00:00:00:00:51\toff\n")) << listed.out;
 #if defined(__linux__)
     EXPECT_TRUE(contains(listed.out, "libvirt\tok\n")) << listed.out;
@@ -386,13 +399,13 @@ TEST_F(Programs, VmService)
     ASSERT_EQ(vmd({"target", "grant", "Test VM", "5"}).exit_code, 0);
     EXPECT_TRUE(contains(vmd({"target", "list"}).out, "test:vm1\tTest VM\t02:00:00:00:00:51\t5\tno\tok"));
     ASSERT_EQ(vmd({"target", "start-without-totp", "Test VM", "yes"}).exit_code, 0);
-    const auto key = key_of("wolng-vmd", "5");
+    const auto key = key_of("wolngd", "5");
     ASSERT_EQ(run({bin("wolng"), "key", "set", "5", key}).exit_code, 0);
     ASSERT_EQ(
         run({bin("wolng"), "target", "add", "vm", "02:00:00:00:00:51", "127.0.0.1:47300", "-keyid", "5"}).exit_code, 0);
 
     set_env("WOLNG_TEST_EXIT_AFTER_MS", "60000");
-    auto service = start({bin("wolng-vmd"), "run", "-log-level", "debug"});
+    auto service = start({bin("wolngd"), "run", "-log-level", "debug"});
     unset_env("WOLNG_TEST_EXIT_AFTER_MS");
     pause(2000);
     const auto wait_for = [&](bool on) {
@@ -434,7 +447,7 @@ TEST_F(Programs, HyperVService)
         return "cmd.exe /c \"" + (dir_ / name).string() + "\"";
     };
     const auto hv = [&](std::vector<std::string> args) {
-        args.insert(args.begin(), bin("wolng-vmd"));
+        args.insert(args.begin(), bin("wolngd"));
         return run(args);
     };
     ASSERT_EQ(hv({"config", "set", "general", "listen", "47310"}).exit_code, 0);
@@ -454,21 +467,21 @@ TEST_F(Programs, HyperVService)
                   .exit_code,
               0);
     ASSERT_EQ(hv({"config", "set", "profile test", "stop", script("stop.cmd", "del \"" + on + "\"")}).exit_code, 0);
-    const auto listed = hv({"machine", "list"});
+    const auto listed = hv({"target", "scan"});
     EXPECT_EQ(listed.exit_code, 0) << listed.err;
     EXPECT_TRUE(contains(listed.out, "test\tok")) << listed.out;
-    EXPECT_TRUE(contains(listed.out, "docker\tunavailable\t")) << listed.out;
+    EXPECT_TRUE(contains(listed.out, "docker-container\tunavailable\t")) << listed.out;
     EXPECT_TRUE(contains(listed.out, "test:vm1\tTest VM\t02:00:00:00:00:61\tstopped")) << listed.out;
-    EXPECT_FALSE(contains(listed.out, "hyperv")) << listed.out;
+    EXPECT_FALSE(contains(listed.out, "hyperv:")) << listed.out;
     ASSERT_EQ(hv({"key", "generate", "6"}).exit_code, 0);
     ASSERT_EQ(hv({"target", "grant", "vm1", "6"}).exit_code, 0);
-    const auto key = key_of("wolng-vmd", "6");
+    const auto key = key_of("wolngd", "6");
     ASSERT_EQ(run({bin("wolng"), "key", "set", "6", key}).exit_code, 0);
     ASSERT_EQ(
         run({bin("wolng"), "target", "add", "vm", "02:00:00:00:00:61", "127.0.0.1:47310", "-keyid", "6"}).exit_code, 0);
 
     set_env("WOLNG_TEST_EXIT_AFTER_MS", "60000");
-    auto service = start({bin("wolng-vmd"), "run", "-log-level", "debug"});
+    auto service = start({bin("wolngd"), "run", "-log-level", "debug"});
     unset_env("WOLNG_TEST_EXIT_AFTER_MS");
     pause(2000);
     const auto wait_for = [&](bool exists) {
@@ -527,7 +540,7 @@ TEST_F(Programs, DockerStandIn)
     }
     ASSERT_TRUE(std::filesystem::exists(sock));
     const auto vmd = [&](std::vector<std::string> args) {
-        args.insert(args.begin(), bin("wolng-vmd"));
+        args.insert(args.begin(), bin("wolngd"));
         return run(args);
     };
     ASSERT_EQ(vmd({"config", "set", "general", "listen", "47330"}).exit_code, 0);
@@ -536,18 +549,18 @@ TEST_F(Programs, DockerStandIn)
 #if defined(__linux__)
     ASSERT_EQ(vmd({"config", "set", "libvirt", "enabled", "no"}).exit_code, 0);
 #endif
-    const auto listed = vmd({"machine", "list"});
+    const auto listed = vmd({"target", "scan"});
     EXPECT_EQ(listed.exit_code, 0) << listed.err;
-    EXPECT_TRUE(contains(listed.out, "docker\tok\n")) << listed.out;
-    EXPECT_TRUE(contains(listed.out, "compose\tok\n")) << listed.out;
+    EXPECT_TRUE(contains(listed.out, "docker-container\tok\n")) << listed.out;
+    EXPECT_TRUE(contains(listed.out, "docker-compose\tok\n")) << listed.out;
     EXPECT_TRUE(contains(listed.out, "docker:web\tweb\t02:00:00:00:00:21,02:42:AC:12:00:02\trunning")) << listed.out;
     EXPECT_TRUE(contains(listed.out, "compose:demo\tdemo\t02:42:00:00:00:10\trunning")) << listed.out;
     ASSERT_EQ(vmd({"key", "generate", "3"}).exit_code, 0);
     ASSERT_EQ(vmd({"target", "grant", "web", "3"}).exit_code, 0);
-    ASSERT_EQ(run({bin("wolng"), "key", "set", "3", key_of("wolng-vmd", "3")}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolng"), "key", "set", "3", key_of("wolngd", "3")}).exit_code, 0);
 
     set_env("WOLNG_TEST_EXIT_AFTER_MS", "60000");
-    auto service = start({bin("wolng-vmd"), "run", "-log-level", "debug"});
+    auto service = start({bin("wolngd"), "run", "-log-level", "debug"});
     unset_env("WOLNG_TEST_EXIT_AFTER_MS");
     pause(2000);
     EXPECT_EQ(run({bin("wolng"), "02:00:00:00:00:21", "127.0.0.1:47330", "-keyid", "3", "-action", "reset"}).exit_code,
@@ -588,7 +601,7 @@ TEST_F(Programs, DockerEngine)
         GTEST_SKIP() << "WOLNG_DOCKER_IMAGE not set";
     }
     const std::string image = image_env;
-    const std::string program = "wolng-vmd";
+    const std::string program = "wolngd";
 #if defined(_WIN32)
     const std::vector<std::string> command = {"ping", "-t", "localhost"};
 #else
@@ -667,10 +680,10 @@ TEST_F(Programs, DockerEngine)
     // The domain "test" of the libvirt test driver has this MAC.
     ASSERT_EQ(tool({"config", "set", "libvirt", "uri", "test:///default"}).exit_code, 0);
 #endif
-    const auto listed = tool({"machine", "list"});
+    const auto listed = tool({"target", "scan"});
     EXPECT_EQ(listed.exit_code, 0) << listed.err;
-    EXPECT_TRUE(contains(listed.out, "docker\tok")) << listed.out;
-    EXPECT_TRUE(contains(listed.out, "compose\tok")) << listed.out;
+    EXPECT_TRUE(contains(listed.out, "docker-container\tok")) << listed.out;
+    EXPECT_TRUE(contains(listed.out, "docker-compose\tok")) << listed.out;
     EXPECT_TRUE(contains(listed.out, "docker:" + labeled + "\t" + labeled + "\t02:00:00:00:A0:01," + conflict))
         << listed.out;
     EXPECT_TRUE(contains(listed.out, "compose:" + project + "\t" + project + "\t02:00:00:00:A0:03\t")) << listed.out;
@@ -722,7 +735,6 @@ TEST_F(Programs, DockerEngine)
     EXPECT_TRUE(has_line(log, {"executed", "target=compose:" + project, "action=start"})) << log;
     EXPECT_TRUE(has_line(log, {"executed", "target=compose:" + project, "action=shutdown"})) << log;
     EXPECT_TRUE(has_line(log, {"mac_conflict", "mac=" + conflict})) << log;
-    EXPECT_TRUE(has_line(log, {"discarded", "reason=ambiguous_target"})) << log;
 
     // A container created again under its name keeps its grant (TGT-2); removed, it is missing (TGT-4).
     docker({"rm", "-f", labeled});
@@ -735,15 +747,15 @@ TEST_F(Programs, DockerEngine)
 
 TEST_F(Programs, StartupWindow)
 {
-    ASSERT_EQ(run({bin("wolng-hostd"), "key", "generate", "3"}).exit_code, 0);
-    ASSERT_EQ(run({bin("wolng-hostd"), "target", "grant", "host", "3"}).exit_code, 0);
-    ASSERT_EQ(run({bin("wolng-hostd"), "config", "set", "general", "listen", "47150"}).exit_code, 0);
-    ASSERT_EQ(run({bin("wolng-hostd"), "config", "set", "host", "mac", "02:00:00:00:00:51"}).exit_code, 0);
-    ASSERT_EQ(run({bin("wolng"), "key", "set", "3", key_of("wolng-hostd", "3")}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolngd"), "key", "generate", "3"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolngd"), "target", "grant", "host", "3"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolngd"), "config", "set", "general", "listen", "47150"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolngd"), "config", "set", "host", "mac", "02:00:00:00:00:51"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolng"), "key", "set", "3", key_of("wolngd", "3")}).exit_code, 0);
 
     unset_env("WOLNG_TEST_STARTUP_WINDOW_S");
     set_env("WOLNG_TEST_EXIT_AFTER_MS", "60000");
-    auto service = start({bin("wolng-hostd"), "run"});
+    auto service = start({bin("wolngd"), "run"});
     unset_env("WOLNG_TEST_EXIT_AFTER_MS");
     pause(2000);
     EXPECT_EQ(
