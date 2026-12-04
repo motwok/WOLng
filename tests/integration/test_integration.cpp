@@ -155,9 +155,9 @@ protected:
     // The same action to the same MAC again needs a new code (CHK-8): waits for the next time step.
     void next_time_step()
     {
-        const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
-                             std::chrono::system_clock::now().time_since_epoch())
-                             .count();
+        const auto now =
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
+                .count();
         pause(static_cast<int>(30000 - now % 30000) + 200);
     }
 
