@@ -182,7 +182,8 @@ target_link_libraries(wolng_docker_common PUBLIC nlohmann_json::nlohmann_json)
 wolng_module(wolng_mod_docker_container modules/docker-container/docker_container.cpp)
 target_link_libraries(wolng_mod_docker_container PUBLIC wolng_docker_common)
 wolng_module_binary(docker-container docker-container wolng_mod_docker_container)
-wolng_module(wolng_mod_docker_compose modules/docker-compose/docker_compose.cpp)
+wolng_module(wolng_mod_docker_compose modules/docker-compose/compose_backend.cpp modules/docker-compose/compose_cli.cpp
+             modules/docker-compose/docker_compose.cpp)
 target_link_libraries(wolng_mod_docker_compose PUBLIC wolng_docker_common)
 wolng_module_binary(docker-compose docker-compose wolng_mod_docker_compose)
 

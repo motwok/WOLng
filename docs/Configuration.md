@@ -174,6 +174,8 @@ For all modules with machines.
 | `timeout` | 120 (Hyper-V), 60 (libvirt, Docker) | seconds an action or the loading of the list may take; `[docker]` for containers and stacks |
 | `uri` (libvirt) | `qemu:///system` | libvirt connection |
 | `socket` (docker) | `/var/run/docker.sock`, Windows `\\.\pipe\docker_engine` | Docker Engine API, for containers and stacks |
+| `stacks` (compose) | none | directory of a stack, one per line; `*` and `?` in the last part match several |
+| `command` (compose) | `docker compose` | Compose CLI, without a shell like the commands of a profile |
 
 ### profile
 
@@ -228,7 +230,7 @@ Keys and codes are never logged.
 | `config_invalid`, `config_reloaded`, `not_trusted` | configuration rejected, reloaded, or storage with unsafe rights |
 | `section_unused` | a section or `[priority]` entry of a module that is not installed |
 | `listen_failed`, `listen_changed` | a port could not be bound; the active endpoints changed |
-| `platform_unavailable`, `cache_loaded`, `cache_bad_line` | modules and their lists of machines |
+| `platform_unavailable`, `cache_loaded`, `cache_bad_line`, `stack_invalid` | modules and their lists of machines |
 | `mac_conflict` | a MAC claimed by more than one target; the winning one comes first |
 | `executed`, `state_unchanged`, `action_failed` | result of an action |
 | `pending_scheduled`, `pending_canceled`, `pending_dropped` | delayed shutdown or restart |

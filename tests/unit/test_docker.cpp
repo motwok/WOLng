@@ -153,15 +153,11 @@ TEST(Docker, Containers)
     const auto& app = (*list)[2];
     EXPECT_EQ(app.project, "demo");
     EXPECT_EQ(app.service, "app");
-    EXPECT_EQ(app.depends_on, std::vector<std::string>{"db"});
-    EXPECT_EQ((*list)[3].stack_macs, std::vector<Mac>{m("02:42:00:00:00:10")});
+    EXPECT_EQ(app.working_dir, "/demo");
 
-    const auto machines = docker_machines(*list, false);
+    const auto machines = docker_machines(*list);
     ASSERT_EQ(machines.size(), 4U);
     EXPECT_EQ(machines[1], (Machine{"web", "web", {m("02:00:00:00:00:21"), m("02:42:ac:12:00:02")}}));
-    const auto stacks = docker_machines(*list, true);
-    ASSERT_EQ(stacks.size(), 1U);
-    EXPECT_EQ(stacks[0], (Machine{"demo", "demo", {m("02:42:00:00:00:10")}}));
 
     // Odd but valid input.
     const auto odd = parse_containers(
@@ -173,36 +169,11 @@ TEST(Docker, Containers)
              "Labels":{"de.mo2000.wolng.stack.mac":"02:00:00:00:00:05,02:00:00:00:00:06","com.docker.compose.project":"p"}}])");
     ASSERT_TRUE(odd);
     EXPECT_EQ((*odd)[0].name, "x");
-    EXPECT_EQ((*odd)[1].depends_on, (std::vector<std::string>{"a", "b"}));
-    EXPECT_EQ(docker_machines(*odd, false)[1].macs.size(), 1U);
-    EXPECT_EQ(docker_machines(*odd, true)[0].macs.size(), 2U);
+    EXPECT_EQ(docker_machines(*odd)[1].macs.size(), 1U);
     for (const auto* bad : {"{}", "[1]", R"([{"Id":"1"}])", R"([{"Names":["/a"]}])", R"([{"Id":"1","Names":[]}])",
                             R"([{"Id":"1","Names":[1]}])", R"([{"Id":"1","Names":["/"]}])"}) {
         EXPECT_EQ(parse_containers(bad).error().id, "err_docker_response") << bad;
     }
-}
-
-TEST(Docker, StackOrder)
-{
-    const auto c = [](std::string name, std::string service, std::vector<std::string> deps) {
-        DockerContainer d;
-        d.name = std::move(name);
-        d.service = std::move(service);
-        d.depends_on = std::move(deps);
-        return d;
-    };
-    const auto names = [](const std::vector<DockerContainer>& list) {
-        std::vector<std::string> out;
-        for (const auto& d : list) {
-            out.push_back(d.name);
-        }
-        return out;
-    };
-    EXPECT_EQ(names(stack_order({c("web-2", "web", {"db", "cache"}), c("web-1", "web", {"db"}),
-                                 c("db-1", "db", {"missing"}), c("cache-1", "cache", {"cache"})})),
-              (std::vector<std::string>{"cache-1", "db-1", "web-1", "web-2"}));
-    // A cycle does not stop the ordering.
-    EXPECT_EQ(names(stack_order({c("b", "b", {"a"}), c("a", "a", {"b"})})), (std::vector<std::string>{"a", "b"}));
 }
 
 TEST(Docker, BackendContainers)
@@ -214,7 +185,7 @@ TEST(Docker, BackendContainers)
         response("start_running");
     t->answers["POST /v1.43/containers/f7ca42df0ea02e6a71457df2de1ce43cf823e4d16d76a5519dc8d1111e249816/kill"] =
         response("kill_stopped");
-    DockerBackend b(t, false);
+    DockerBackend b(t);
     const auto list = b.list();
     ASSERT_TRUE(list);
     EXPECT_EQ(list->size(), 4U);
@@ -232,60 +203,19 @@ TEST(Docker, BackendContainers)
     EXPECT_NE(failed.error->args[1].find("is not running"), std::string::npos);
     EXPECT_EQ(b.perform(web, Action::start).state, "running"); // DK-5
     EXPECT_EQ(b.perform(Machine{"idle", "idle", {}}, Action::stop).state, "created");
+    t->answers["POST /v1.43/containers/" + parse_containers(response("containers").body)->at(0).id + "/start"] =
+        make_response(204);
+    EXPECT_EQ(b.perform(Machine{"idle", "idle", {}}, Action::start).kind, Outcome::Kind::executed);
     EXPECT_EQ(b.perform(Machine{"gone", "gone", {}}, Action::start).error->id, "err_docker_missing");
     EXPECT_EQ(b.perform(web, Action::restart).error->id, "err_docker_connect");
     EXPECT_EQ(*b.state(web), "running");
     EXPECT_EQ(b.state(Machine{"gone", "", {}}).error().id, "err_docker_missing");
 }
 
-TEST(Docker, BackendStacks)
-{
-    auto t = recorded_daemon();
-    const std::string app = "POST /v1.43/containers/" + parse_containers(response("containers").body)->at(2).id;
-    const std::string db = "POST /v1.43/containers/" + parse_containers(response("containers").body)->at(3).id;
-    t->answers[app + "/restart"] = make_response(204);
-    t->answers[db + "/restart"] = make_response(204);
-    t->answers[db + "/stop"] = make_response(204);
-    t->answers[app + "/stop"] = make_response(500, R"({"message":"broken"})");
-    DockerBackend b(t, true);
-    const auto list = b.list();
-    ASSERT_EQ(list->size(), 1U);
-    const Machine demo{"demo", "demo", {}};
-    EXPECT_EQ(*b.state(demo), "running (2/2)");
-    EXPECT_EQ(b.perform(demo, Action::start).state, "running");
-    t->requests.clear();
-    EXPECT_EQ(b.perform(demo, Action::restart).kind, Outcome::Kind::executed);
-    EXPECT_EQ(t->requests[1], db + "/restart"); // db before app (depends_on)
-    EXPECT_EQ(t->requests[2], app + "/restart");
-    t->requests.clear();
-    const auto failed = b.perform(demo, Action::shutdown);
-    EXPECT_EQ(t->requests[1], app + "/stop"); // reverse order
-    EXPECT_EQ(t->requests[2], db + "/stop");
-    EXPECT_EQ(failed.error->id, "err_docker_stack");
-    EXPECT_EQ(failed.error->args, (std::vector<std::string>{"demo-app-1", "500 broken"}));
-    EXPECT_EQ(b.perform(Machine{"none", "", {}}, Action::start).error->id, "err_docker_missing");
-    EXPECT_EQ(b.state(Machine{"none", "", {}}).error().id, "err_docker_missing");
-
-    // A partly running stack: start only starts the stopped containers.
-    auto partly = std::make_shared<FakeTransport>();
-    partly->answers["GET /version"] = response("version");
-    partly->answers[list_path] = make_response(200, R"([
-        {"Id":"1","Names":["/p-a-1"],"State":"running","Labels":{"com.docker.compose.project":"p"}},
-        {"Id":"2","Names":["/p-b-1"],"State":"exited","Labels":{"com.docker.compose.project":"p"}}])");
-    partly->answers["POST /v1.43/containers/2/start"] = make_response(204);
-    DockerBackend p(partly, true);
-    EXPECT_EQ(p.perform(Machine{"p", "p", {}}, Action::start).kind, Outcome::Kind::executed);
-    EXPECT_EQ(partly->requests.back(), "POST /v1.43/containers/2/start");
-    partly->answers[list_path] = make_response(200, R"([
-        {"Id":"2","Names":["/p-b-1"],"State":"exited","Labels":{"com.docker.compose.project":"p"}}])");
-    EXPECT_EQ(p.perform(Machine{"p", "p", {}}, Action::stop).state, "exited");
-    EXPECT_EQ(*p.state(Machine{"p", "", {}}), "exited");
-}
-
 TEST(Docker, BackendErrors)
 {
     auto t = std::make_shared<FakeTransport>();
-    DockerBackend b(t, false);
+    DockerBackend b(t);
     EXPECT_EQ(b.list().error().id, "err_docker_connect");
     EXPECT_EQ(b.perform(Machine{"x", "", {}}, Action::start).error->id, "err_docker_connect");
     EXPECT_EQ(b.state(Machine{"x", "", {}}).error().id, "err_docker_connect");

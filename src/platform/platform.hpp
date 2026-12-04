@@ -161,12 +161,20 @@ public:
     virtual ~ProcessRunner() = default;
     virtual void run(const std::vector<std::string>& argv, std::chrono::seconds timeout,
                      std::function<void(ProcessResult)> done) = 0;
+    // With these variables ("NAME=value") added to or replacing those of the service (COMP-1).
+    virtual void run_env(const std::vector<std::string>& argv, const std::vector<std::string>& env,
+                         std::chrono::seconds timeout, std::function<void(ProcessResult)> done) = 0;
     // As user (UID, GID, supplementary groups, HOME); Linux/macOS only (BM-1).
     virtual void run_as(const std::string& user, const std::vector<std::string>& argv, std::chrono::seconds timeout,
                         std::function<void(ProcessResult)> done) = 0;
 };
 
 std::unique_ptr<ProcessRunner> make_process_runner(EventLoop& loop);
+
+// The environment "current" with "extra" ("NAME=value") added; an extra variable replaces one of the same name
+// (names without case on Windows).
+std::vector<std::string> merge_environment(const std::vector<std::string>& current,
+                                           const std::vector<std::string>& extra);
 
 // Program store of the OS (CFG-1); config_file replaces the configuration file (run -config, Linux/macOS).
 std::unique_ptr<ServiceStore> make_service_store(const std::string& config_file = {});

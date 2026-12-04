@@ -3,6 +3,7 @@
 #include "platform/windows/loop_windows.hpp"
 
 #include <atomic>
+#include <cwchar>
 #include <memory>
 
 namespace wolng {
@@ -48,12 +49,39 @@ HANDLE make_pipe(HANDLE& read)
     return win_api().CreateFileW(name.c_str(), GENERIC_WRITE, 0, &sa, OPEN_EXISTING, 0, nullptr);
 }
 
+// Environment block of the service with "extra" merged in; empty without extra variables.
+std::wstring environment_block(const std::vector<std::string>& extra)
+{
+    if (extra.empty()) {
+        return {};
+    }
+    std::vector<std::string> current;
+    wchar_t* strings = GetEnvironmentStringsW();
+    for (const wchar_t* p = strings; *p != L'\0'; p += std::wcslen(p) + 1) {
+        current.push_back(to_utf8(p));
+    }
+    FreeEnvironmentStringsW(strings);
+    std::wstring block;
+    for (const auto& e : merge_environment(current, extra)) {
+        block += to_wide(e);
+        block.push_back(L'\0');
+    }
+    block.push_back(L'\0');
+    return block;
+}
+
 class WinProcessRunner final : public ProcessRunner {
 public:
     explicit WinProcessRunner(WinLoop& loop) : loop_(loop) {}
 
     void run(const std::vector<std::string>& argv, std::chrono::seconds timeout,
              std::function<void(ProcessResult)> done) override
+    {
+        run_env(argv, {}, timeout, std::move(done));
+    }
+
+    void run_env(const std::vector<std::string>& argv, const std::vector<std::string>& env,
+                 std::chrono::seconds timeout, std::function<void(ProcessResult)> done) override
     {
         auto child = std::make_shared<Child>();
         child->done = std::move(done);
@@ -71,11 +99,15 @@ public:
         si.hStdOutput = out_write;
         si.hStdError = err_write;
         auto command = to_wide(windows_command_line(argv));
+        const auto block = environment_block(env);
         PROCESS_INFORMATION pi{};
         const bool handles_ok =
             out_write != INVALID_HANDLE_VALUE && err_write != INVALID_HANDLE_VALUE && null_in != INVALID_HANDLE_VALUE;
-        const BOOL started = handles_ok && win_api().CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE,
-                                                                    CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+        const BOOL started =
+            handles_ok &&
+            win_api().CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE,
+                                     CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
+                                     block.empty() ? nullptr : const_cast<wchar_t*>(block.data()), nullptr, &si, &pi);
         const DWORD error = GetLastError();
         for (HANDLE h : {out_write, err_write, null_in}) {
             if (h != INVALID_HANDLE_VALUE) {

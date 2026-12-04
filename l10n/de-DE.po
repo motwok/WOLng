@@ -206,8 +206,20 @@ msgstr "Docker Engine API {1} ist zu alt; nötig ist {2} oder neuer."
 msgid "err_docker_missing"
 msgstr "Kein Docker-Container für {1}."
 
-msgid "err_docker_stack"
-msgstr "Container fehlgeschlagen ({1}): {2}"
+msgid "err_compose_version"
+msgstr "Docker Compose {1} ist zu alt; nötig ist {2} oder neuer."
+
+msgid "err_compose_response"
+msgstr "Docker Compose lieferte eine unerwartete Konfiguration für {1}."
+
+msgid "err_compose_duplicate"
+msgstr "Das Compose-Projekt {1} ist schon in {2} definiert."
+
+msgid "err_compose_pattern"
+msgstr "* und ? sind nur im letzten Teil von {1} erlaubt."
+
+msgid "err_compose_missing"
+msgstr "Kein Compose-Projekt {1}."
 
 msgid "err_hyperv_missing"
 msgstr "Hyper-V ist nicht installiert."

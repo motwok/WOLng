@@ -63,18 +63,24 @@ public:
     void run(const std::vector<std::string>& argv, std::chrono::seconds timeout,
              std::function<void(ProcessResult)> done) override
     {
-        start({}, argv, timeout, std::move(done));
+        start({}, argv, {}, timeout, std::move(done));
+    }
+
+    void run_env(const std::vector<std::string>& argv, const std::vector<std::string>& env,
+                 std::chrono::seconds timeout, std::function<void(ProcessResult)> done) override
+    {
+        start({}, argv, env, timeout, std::move(done));
     }
 
     void run_as(const std::string& user, const std::vector<std::string>& argv, std::chrono::seconds timeout,
                 std::function<void(ProcessResult)> done) override
     {
-        start(user, argv, timeout, std::move(done));
+        start(user, argv, {}, timeout, std::move(done));
     }
 
 private:
-    void start(const std::string& user, const std::vector<std::string>& argv, std::chrono::seconds timeout,
-               std::function<void(ProcessResult)> done)
+    void start(const std::string& user, const std::vector<std::string>& argv, const std::vector<std::string>& env,
+               std::chrono::seconds timeout, std::function<void(ProcessResult)> done)
     {
         auto& api = posix_api();
         int out[2] = {-1, -1};
@@ -91,7 +97,7 @@ private:
         for (int fd : {out[0], err[0]}) {
             api.fcntl(fd, F_SETFL, O_NONBLOCK);
         }
-        auto pid = user.empty() ? spawn(argv, out[1], err[1]) : fork_as(user, argv, out[1], err[1]);
+        auto pid = user.empty() ? spawn(argv, env, out[1], err[1]) : fork_as(user, argv, out[1], err[1]);
         close_all({out[1], err[1]});
         if (!pid) {
             close_all({out[0], err[0]});
@@ -122,7 +128,8 @@ private:
         }
     }
 
-    static Expected<int> spawn(const std::vector<std::string>& argv, int out, int err)
+    static Expected<int> spawn(const std::vector<std::string>& argv, const std::vector<std::string>& env, int out,
+                               int err)
     {
         auto& api = posix_api();
         posix_spawn_file_actions_t actions;
@@ -135,6 +142,19 @@ private:
             args.push_back(const_cast<char*>(a.c_str()));
         }
         args.push_back(nullptr);
+        std::vector<std::string> merged;
+        std::vector<char*> envp;
+        if (!env.empty()) {
+            std::vector<std::string> current;
+            for (char** e = environ; *e != nullptr; ++e) {
+                current.emplace_back(*e);
+            }
+            merged = merge_environment(current, env);
+            for (auto& e : merged) {
+                envp.push_back(e.data());
+            }
+            envp.push_back(nullptr);
+        }
         // The service ignores or blocks its stop signals; a child must not inherit that.
         posix_spawnattr_t attr;
         posix_spawnattr_init(&attr);
@@ -149,7 +169,7 @@ private:
         posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK);
         pid_t pid = -1;
         const auto fn = argv[0].find('/') == std::string::npos ? api.posix_spawnp : api.posix_spawn;
-        const int rc = fn(&pid, argv[0].c_str(), &actions, &attr, args.data(), environ);
+        const int rc = fn(&pid, argv[0].c_str(), &actions, &attr, args.data(), env.empty() ? environ : envp.data());
         posix_spawnattr_destroy(&attr);
         posix_spawn_file_actions_destroy(&actions);
         if (rc != 0) {

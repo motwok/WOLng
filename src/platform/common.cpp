@@ -3,11 +3,13 @@
 #include "platform/console.hpp"
 #include "platform/platform.hpp"
 
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <ctime>
 #include <iostream>
 #include <iterator>
+#include <set>
 #include <thread>
 
 namespace wolng {
@@ -49,6 +51,32 @@ public:
 };
 
 } // namespace
+
+std::vector<std::string> merge_environment(const std::vector<std::string>& current,
+                                           const std::vector<std::string>& extra)
+{
+    const auto name_of = [](const std::string& entry) {
+        auto name = entry.substr(0, entry.find('=', 1));
+#if defined(_WIN32)
+        for (auto& ch : name) {
+            ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+        }
+#endif
+        return name;
+    };
+    std::set<std::string> replaced;
+    for (const auto& e : extra) {
+        replaced.insert(name_of(e));
+    }
+    std::vector<std::string> out;
+    for (const auto& e : current) {
+        if (replaced.count(name_of(e)) == 0) {
+            out.push_back(e);
+        }
+    }
+    out.insert(out.end(), extra.begin(), extra.end());
+    return out;
+}
 
 std::unique_ptr<LogSink> make_console_sink()
 {
