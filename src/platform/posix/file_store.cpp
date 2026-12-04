@@ -100,13 +100,14 @@ Status write_file_atomic(const std::string& path, const std::string& content, mo
     return ok_status();
 }
 
-FileStore::FileStore(std::string directory, ProgramKind kind, std::string config_file, uid_t trusted_owner)
+FileStore::FileStore(std::string directory, std::string config_file, uid_t trusted_owner)
     : directory_(std::move(directory)), trusted_owner_(trusted_owner)
 {
-    const std::string base = directory_ + "/" + std::string(program_name(kind));
+    const std::string base = directory_ + "/" + std::string(daemon_name);
     config_path_ = config_file.empty() ? base + ".conf" : std::move(config_file);
     targets_path_ = base + ".targets";
     keys_path_ = directory_ + "/keys";
+    secrets_path_ = directory_ + "/secrets";
 }
 
 std::string FileStore::describe() const
@@ -135,7 +136,8 @@ Status FileStore::check_trust()
 {
     for (const auto& [path, directory, secret] :
          {std::tuple{directory_, true, false}, std::tuple{config_path_, false, false},
-          std::tuple{targets_path_, false, true}, std::tuple{keys_path_, false, true}}) {
+          std::tuple{targets_path_, false, true}, std::tuple{keys_path_, false, true},
+          std::tuple{secrets_path_, false, true}}) {
         auto st = check_path(path, directory, secret);
         if (!st) {
             return st;
@@ -157,8 +159,8 @@ Expected<IniParse> FileStore::read_config()
     return read_ini_file(config_path_);
 }
 
-Status FileStore::set_config(const SectionInfo& section, const std::string& arg, const KeyInfo& key,
-                             const std::vector<std::string>& values)
+Status FileStore::set_config(const SectionInfo& section, const std::string& arg, const KeyInfo&,
+                             const std::string& name, const std::vector<std::string>& values)
 {
     auto st = ensure_directory();
     if (!st) {
@@ -169,7 +171,7 @@ Status FileStore::set_config(const SectionInfo& section, const std::string& arg,
         return text.error();
     }
     const auto arg_kind = section.arg;
-    const auto updated = ini_set(*text, section.name, arg, key.name, values, [arg_kind](auto a, auto b) {
+    const auto updated = ini_set(*text, section.name, arg, name, values, [arg_kind](auto a, auto b) {
         return canonical_arg(arg_kind, a) == canonical_arg(arg_kind, b);
     });
     return write_file_atomic(config_path_, updated, 0600);
@@ -204,6 +206,25 @@ Status FileStore::write_keys(const KeyMap& keys)
     auto text = write_ini(doc);
     wipe(doc);
     st = write_file_atomic(keys_path_, text, 0600);
+    secure_zero(text.data(), text.size());
+    return st;
+}
+
+Expected<IniParse> FileStore::read_secrets()
+{
+    return read_ini_file(secrets_path_);
+}
+
+Status FileStore::write_secrets(const SecretMap& secrets)
+{
+    auto st = ensure_directory();
+    if (!st) {
+        return st;
+    }
+    auto doc = secrets_document(secrets);
+    auto text = write_ini(doc);
+    wipe(doc);
+    st = write_file_atomic(secrets_path_, text, 0600);
     secure_zero(text.data(), text.size());
     return st;
 }

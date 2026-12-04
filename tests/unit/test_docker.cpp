@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-#include "docker/docker_backend.hpp"
-#include "docker/http.hpp"
+#include "modules/docker-common/docker_backend.hpp"
+#include "modules/docker-common/http.hpp"
+#include "modules/docker-compose/docker_compose.hpp"
+#include "modules/docker-container/docker_container.hpp"
 #include "unit/fakes.hpp"
 
 #include <gtest/gtest.h>
@@ -532,3 +534,24 @@ TEST_F(WinTransport, BusyAndErrors)
 }
 
 #endif
+
+TEST(Docker, ModuleFactories)
+{
+    wolng::test::FakeModuleHost host;
+    host.inline_worker.hold = true;
+    auto container = make_docker_container_module(host);
+    auto compose = make_docker_compose_module(host);
+    EXPECT_EQ(container->name(), "docker-container");
+    EXPECT_EQ(compose->name(), "docker-compose");
+    ServiceConfig c = default_config();
+    container->configure(c);
+    compose->configure(c);
+    EXPECT_TRUE(container->supports(Target{}, Action::start, true));
+    EXPECT_TRUE(compose->supports(Target{}, Action::start, true));
+    c.docker_enabled = false;
+    c.compose_enabled = false;
+    container->configure(c);
+    compose->configure(c);
+    EXPECT_FALSE(container->supports(Target{}, Action::start, true));
+    EXPECT_FALSE(compose->supports(Target{}, Action::start, true));
+}

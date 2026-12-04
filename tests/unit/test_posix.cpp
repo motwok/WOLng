@@ -370,20 +370,23 @@ TEST_F(Posix, Resolve)
 
 TEST_F(Posix, FileStoreReadWriteAndWatch)
 {
-    FileStore store(dir, ProgramKind::relay, {}, geteuid());
-    EXPECT_EQ(store.describe(), dir + "/wolng-relay.conf");
+    FileStore store(dir, {}, geteuid());
+    EXPECT_EQ(store.describe(), dir + "/wolngd.conf");
     EXPECT_TRUE(store.check_trust());
     EXPECT_TRUE(store.read_config()->document.sections.empty());
 
-    const auto* general = find_section(ProgramKind::relay, "general");
-    const auto* mac = find_section(ProgramKind::relay, "mac");
-    ASSERT_TRUE(store.set_config(*general, "", *find_key(*general, "listen"), {"9", "10"}));
-    ASSERT_TRUE(store.set_config(*mac, "02:00:00:00:00:01", *find_key(*mac, "shutdown_delay"), {"5"}));
-    ASSERT_TRUE(store.set_config(*mac, "02-00-00-00-00-01", *find_key(*mac, "shutdown_delay"), {"6"}));
+    const auto* general = find_section("general");
+    const auto* mac = find_section("mac");
+    ASSERT_TRUE(store.set_config(*general, "", *find_key(*general, "listen"), "listen", {"9", "10"}));
+    ASSERT_TRUE(
+        store.set_config(*mac, "02:00:00:00:00:01", *find_key(*mac, "shutdown_delay"), "shutdown_delay", {"5"}));
+    ASSERT_TRUE(
+        store.set_config(*mac, "02-00-00-00-00-01", *find_key(*mac, "shutdown_delay"), "shutdown_delay", {"6"}));
     std::ifstream in(store.config_path());
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     EXPECT_EQ(text, "[general]\nlisten = 9\nlisten = 10\n\n[mac 02:00:00:00:00:01]\nshutdown_delay = 6\n");
 
+    struct stat st{};
     TargetMap targets{{"host", TargetGrant{{1}, true}}};
     ASSERT_TRUE(store.write_targets(targets));
     KeyMap keys;
@@ -391,7 +394,12 @@ TEST_F(Posix, FileStoreReadWriteAndWatch)
     ASSERT_TRUE(store.write_keys(keys));
     EXPECT_EQ(load_targets(store.read_targets()->document).targets, targets);
     EXPECT_EQ(load_keys(store.read_keys()->document).keys.at(1).secret, keys[1].secret);
-    struct stat st{};
+    SecretMap secrets;
+    secrets["api"] = Secret(std::vector<std::uint8_t>{0x61});
+    ASSERT_TRUE(store.write_secrets(secrets));
+    EXPECT_EQ(load_secrets(store.read_secrets()->document).secrets.at("api"), secrets["api"]);
+    stat(store.secrets_path().c_str(), &st);
+    EXPECT_EQ(st.st_mode & 0777, 0600U);
     stat(store.keys_path().c_str(), &st);
     EXPECT_EQ(st.st_mode & 0777, 0600U);
     EXPECT_TRUE(store.check_trust());
@@ -408,14 +416,14 @@ TEST_F(Posix, FileStoreReadWriteAndWatch)
 
     // A configuration file elsewhere is watched as well.
     const std::string other = make_temp_dir();
-    FileStore elsewhere(dir, ProgramKind::relay, other + "/x.conf", geteuid());
+    FileStore elsewhere(dir, other + "/x.conf", geteuid());
     EXPECT_TRUE(elsewhere.watch(*loop, [] {}));
     std::system(("rm -rf " + other).c_str());
 }
 
 TEST_F(Posix, FileStoreTrust)
 {
-    FileStore store(dir, ProgramKind::hostd, {}, geteuid());
+    FileStore store(dir, {}, geteuid());
     chmod(dir.c_str(), 0770);
     EXPECT_EQ(store.check_trust().error().id, "err_not_trusted");
     chmod(dir.c_str(), 0755);
@@ -446,15 +454,15 @@ TEST_F(Posix, FileStoreTrust)
 TEST_F(Posix, FileErrors)
 {
     auto& api = posix_api();
-    FileStore store(dir + "/sub", ProgramKind::hostd, {}, geteuid());
+    FileStore store(dir + "/sub", {}, geteuid());
     api.mkdir = [](const char*, mode_t) {
         errno = EACCES;
         return -1;
     };
     EXPECT_FALSE(store.write_targets({}));
     EXPECT_FALSE(store.write_keys({}));
-    EXPECT_FALSE(store.set_config(config_schema(ProgramKind::hostd)[0], "",
-                                  config_schema(ProgramKind::hostd)[0].keys[0], {"9"}));
+    EXPECT_FALSE(store.write_secrets({}));
+    EXPECT_FALSE(store.set_config(config_schema()[0], "", config_schema()[0].keys[0], "listen", {"9"}));
     auto loop = make_event_loop();
     EXPECT_FALSE(store.watch(*loop, [] {}));
     EXPECT_FALSE(write_private_file(dir + "/a/b.conf", "x"));
@@ -467,8 +475,9 @@ TEST_F(Posix, FileErrors)
     EXPECT_FALSE(write_file_atomic(file, "x", 0600));
     EXPECT_FALSE(read_private_file(file));
     EXPECT_FALSE(store.read_config());
-    EXPECT_FALSE(store.set_config(config_schema(ProgramKind::hostd)[0], "",
-                                  config_schema(ProgramKind::hostd)[0].keys[0], {"9"}));
+    EXPECT_FALSE(store.read_secrets());
+    EXPECT_FALSE(store.write_secrets({}));
+    EXPECT_FALSE(store.set_config(config_schema()[0], "", config_schema()[0].keys[0], "listen", {"9"}));
     api = saved_posix;
     api.read = [](int, void*, size_t) -> ssize_t { return -1; };
     EXPECT_FALSE(read_text_file(file));
@@ -845,7 +854,7 @@ TEST_F(Posix, SystemGlue)
     std::strcpy(addr.sun_path, path.c_str());
     ASSERT_EQ(bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr), 0);
     setenv("NOTIFY_SOCKET", path.c_str(), 1);
-    int rc = run_service(ProgramKind::hostd, [](ServiceHost& host) {
+    int rc = run_service([](ServiceHost& host) {
         host.set_stop_handler([] {});
         host.ready();
         host.stopping();
@@ -857,23 +866,23 @@ TEST_F(Posix, SystemGlue)
     EXPECT_STREQ(buffer, "READY=1");
     close(fd);
     setenv("NOTIFY_SOCKET", "@wolng-test-notify", 1);
-    run_service(ProgramKind::hostd, [](ServiceHost& host) {
+    run_service([](ServiceHost& host) {
         host.ready();
         return 0;
     });
     setenv("NOTIFY_SOCKET", std::string(200, 'x').c_str(), 1);
-    run_service(ProgramKind::hostd, [](ServiceHost& host) {
+    run_service([](ServiceHost& host) {
         host.ready();
         return 0;
     });
     unsetenv("NOTIFY_SOCKET");
-    run_service(ProgramKind::hostd, [](ServiceHost& host) {
+    run_service([](ServiceHost& host) {
         host.ready();
         return 0;
     });
     setenv("NOTIFY_SOCKET", path.c_str(), 1);
     posix_api().socket = [](int, int, int) { return -1; };
-    run_service(ProgramKind::hostd, [](ServiceHost& host) {
+    run_service([](ServiceHost& host) {
         host.ready();
         return 0;
     });
@@ -881,7 +890,7 @@ TEST_F(Posix, SystemGlue)
     unsetenv("NOTIFY_SOCKET");
 #else
     // launchd: no readiness protocol.
-    const int rc = run_service(ProgramKind::hostd, [](ServiceHost& host) {
+    const int rc = run_service([](ServiceHost& host) {
         host.set_stop_handler([] {});
         host.ready();
         host.stopping();
@@ -891,7 +900,7 @@ TEST_F(Posix, SystemGlue)
 #endif
 
     ::testing::internal::CaptureStderr();
-    make_service_sink(ProgramKind::hostd)->write(Event{"started", Level::warn, {{"a", "b"}}});
+    make_service_sink()->write(Event{"started", Level::warn, {{"a", "b"}}});
     make_console_sink()->write(Event{"stopped", Level::info, {}});
     const auto text = ::testing::internal::GetCapturedStderr();
 #if defined(__linux__)
@@ -925,13 +934,12 @@ TEST_F(Posix, SystemGlue)
 #endif
 
     setenv("WOLNG_TEST_ROOT", dir.c_str(), 1);
-    EXPECT_EQ(make_service_store(ProgramKind::hostd)->describe(), dir + "/wolng-hostd.conf");
+    EXPECT_EQ(make_service_store()->describe(), dir + "/wolngd.conf");
     unsetenv("WOLNG_TEST_ROOT");
 #if defined(__linux__)
-    EXPECT_EQ(make_service_store(ProgramKind::hostd, "/x.conf")->describe(), "/x.conf");
+    EXPECT_EQ(make_service_store("/x.conf")->describe(), "/x.conf");
 #elif defined(__APPLE__)
-    EXPECT_EQ(make_service_store(ProgramKind::hostd)->describe(),
-              "/Library/Application Support/WOLng/wolng-hostd.conf");
+    EXPECT_EQ(make_service_store()->describe(), "/Library/Application Support/WOLng/wolngd.conf");
 #endif
 
     auto loop = make_event_loop();

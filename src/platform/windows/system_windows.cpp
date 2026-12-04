@@ -16,15 +16,14 @@ namespace wolng {
 
 namespace {
 
-std::wstring service_name(ProgramKind kind)
+// Windows service and event source (SVC-1).
+std::wstring service_name()
 {
-    const auto name = service_key_name(kind);
-    return L"WOLng" + std::wstring(name.begin(), name.end());
+    return L"WOLng";
 }
 
 // SCM state of the running service; there is one per process.
 struct ScmState {
-    ProgramKind kind = ProgramKind::hostd;
     const std::function<int(ServiceHost&)>* body = nullptr;
     SERVICE_STATUS_HANDLE handle = nullptr;
     SERVICE_STATUS status{};
@@ -82,7 +81,7 @@ DWORD WINAPI control_handler(DWORD control, DWORD, LPVOID, LPVOID)
 void WINAPI service_entry(DWORD, LPWSTR*)
 {
     auto& s = scm();
-    const auto name = service_name(s.kind);
+    const auto name = service_name();
     s.handle = win_api().RegisterServiceCtrlHandlerExW(name.c_str(), control_handler, nullptr);
     if (s.handle == nullptr) {
         s.exit_code = 1;
@@ -111,10 +110,7 @@ BOOL WINAPI console_handler(DWORD type)
 
 class EventLogSink final : public LogSink {
 public:
-    explicit EventLogSink(ProgramKind kind)
-        : source_(win_api().RegisterEventSourceW(nullptr, service_name(kind).c_str()))
-    {
-    }
+    EventLogSink() : source_(win_api().RegisterEventSourceW(nullptr, service_name().c_str())) {}
 
     ~EventLogSink() override
     {
@@ -189,15 +185,14 @@ std::wstring test_root()
 
 } // namespace
 
-std::unique_ptr<ServiceStore> make_service_store(ProgramKind kind, const std::string&)
+std::unique_ptr<ServiceStore> make_service_store(const std::string&)
 {
     const auto test = test_root();
     if (!test.empty()) {
         return std::make_unique<RegistryStore>(
-            HKEY_CURRENT_USER, test, kind,
-            std::vector<std::wstring>{administrators_sid(), system_sid(), current_user_sid()});
+            HKEY_CURRENT_USER, test, std::vector<std::wstring>{administrators_sid(), system_sid(), current_user_sid()});
     }
-    return std::make_unique<RegistryStore>(HKEY_LOCAL_MACHINE, L"SOFTWARE\\WOLng", kind,
+    return std::make_unique<RegistryStore>(HKEY_LOCAL_MACHINE, L"SOFTWARE\\WOLng",
                                            std::vector<std::wstring>{administrators_sid(), system_sid()});
 }
 
@@ -220,12 +215,11 @@ Status install_stop_handlers(EventLoop&, std::function<void()> on_stop, std::fun
     return ok_status();
 }
 
-int run_service(ProgramKind kind, const std::function<int(ServiceHost&)>& body)
+int run_service(const std::function<int(ServiceHost&)>& body)
 {
     auto& s = scm();
-    s.kind = kind;
     s.body = &body;
-    auto name = service_name(kind);
+    auto name = service_name();
     SERVICE_TABLE_ENTRYW table[] = {{name.data(), service_entry}, {nullptr, nullptr}};
     if (!win_api().StartServiceCtrlDispatcherW(table)) {
         const DWORD error = GetLastError();
@@ -237,9 +231,9 @@ int run_service(ProgramKind kind, const std::function<int(ServiceHost&)>& body)
     return s.exit_code;
 }
 
-std::unique_ptr<LogSink> make_service_sink(ProgramKind kind)
+std::unique_ptr<LogSink> make_service_sink()
 {
-    return std::make_unique<EventLogSink>(kind);
+    return std::make_unique<EventLogSink>();
 }
 
 std::unique_ptr<Translator> make_message_table_translator(LANGID language)

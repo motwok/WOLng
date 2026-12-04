@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "service/cli.hpp"
+#include "service/daemon.hpp"
 #include "unit/fakes.hpp"
 
 #include <gtest/gtest.h>
@@ -20,12 +21,19 @@ struct Cli : ::testing::Test {
     std::optional<RunOptions> ran;
     std::string stdin_text;
 
-    void SetUp() override { setup(ProgramKind::relay); }
+    std::vector<ModuleInfo> modules{{"docker-container", "1.0", std::nullopt},
+                                    {"host", "1.0", std::nullopt},
+                                    {"libvirt", "0.9", make_error("err_x")},
+                                    {"relay", "1.0", std::nullopt}};
+    std::vector<ModuleListing> listings{
+        {"host", std::nullopt, {{Target{"host", "my host", {Mac{2, 0, 0, 0, 0, 1}}}, "-"}}}};
+    int scans = 0;
+    std::uint32_t ttl = 0;
+    std::size_t secrets_seen = 0;
 
-    void setup(ProgramKind kind)
+    void SetUp() override
     {
         env = ServiceCliEnv{};
-        env.kind = kind;
         env.make_store = [this](const std::string&) { return std::unique_ptr<ServiceStore>(new Proxy(store)); };
         env.is_admin = [this] { return admin; };
         env.random = [](std::span<std::uint8_t> b) {
@@ -34,7 +42,13 @@ struct Cli : ::testing::Test {
             }
         };
         env.host_name = [] { return std::string("my host"); };
-        env.host_macs = [] { return std::set<Mac>{Mac{2, 0, 0, 0, 0, 1}}; };
+        env.modules = [this] { return modules; };
+        env.scan = [this](const ServiceConfig& c, const SecretMap& s) {
+            ++scans;
+            ttl = c.cache_ttl;
+            secrets_seen = s.size();
+            return listings;
+        };
         env.read_stdin = [this] { return stdin_text; };
         env.run = [this](const RunOptions& o) {
             ran = o;
@@ -52,15 +66,17 @@ struct Cli : ::testing::Test {
         std::string describe() const override { return s_.describe(); }
         Status check_trust() override { return s_.check_trust(); }
         Expected<IniParse> read_config() override { return s_.read_config(); }
-        Status set_config(const SectionInfo& a, const std::string& b, const KeyInfo& c,
+        Status set_config(const SectionInfo& a, const std::string& b, const KeyInfo& c, const std::string& n,
                           const std::vector<std::string>& d) override
         {
-            return s_.set_config(a, b, c, d);
+            return s_.set_config(a, b, c, n, d);
         }
         Expected<IniParse> read_targets() override { return s_.read_targets(); }
         Status write_targets(const TargetMap& t) override { return s_.write_targets(t); }
         Expected<IniParse> read_keys() override { return s_.read_keys(); }
         Status write_keys(const KeyMap& k) override { return s_.write_keys(k); }
+        Expected<IniParse> read_secrets() override { return s_.read_secrets(); }
+        Status write_secrets(const SecretMap& s) override { return s_.write_secrets(s); }
         Status watch(EventLoop& l, std::function<void()> f) override { return s_.watch(l, std::move(f)); }
 
     private:
@@ -80,14 +96,14 @@ struct Cli : ::testing::Test {
 TEST_F(Cli, HelpVersionUsage)
 {
     EXPECT_EQ(run({"help"}), 0);
-    EXPECT_NE(out.str().find("Usage: wolng-relay"), std::string::npos);
+    EXPECT_NE(out.str().find("Usage: wolngd"), std::string::npos);
     EXPECT_EQ(run({"-h"}), 0);
     EXPECT_EQ(run({"version"}), 0);
-    EXPECT_EQ(out.str().rfind("wolng-relay ", 0), 0U);
+    EXPECT_EQ(out.str().rfind("wolngd ", 0), 0U);
     EXPECT_EQ(run({}), 2);
     EXPECT_EQ(run({"help", "x"}), 2);
     EXPECT_EQ(run({"bogus"}), 2);
-    EXPECT_NE(err.str().find("wolng-relay help"), std::string::npos);
+    EXPECT_NE(err.str().find("wolngd help"), std::string::npos);
 }
 
 TEST_F(Cli, NeedsAdmin)
@@ -236,56 +252,43 @@ TEST_F(Cli, Targets)
     EXPECT_EQ(run({"target", "list"}), 1);
 }
 
-TEST_F(Cli, HostdTargetsAndCustomResolver)
-{
-    setup(ProgramKind::hostd);
-    store.keys = "[key 1]\nsecret = MFRGGZDFMZTWQ2LK\n";
-    EXPECT_EQ(run({"target", "grant", "aa-bb-cc-dd-ee-ff", "1"}), 1);
-    EXPECT_EQ(run({"target", "grant", "host", "1"}), 0);
-
-    env.resolve_target = [](const std::string& in) -> Expected<TargetInfo> {
-        return TargetInfo{"docker:" + in, in, {}, true};
-    };
-    env.describe_target = [](const std::string& id) { return TargetInfo{id, "web", {}, true}; };
-    EXPECT_EQ(run({"target", "grant", "web", "1"}), 0);
-    EXPECT_EQ(run({"target", "list"}), 0);
-    EXPECT_NE(out.str().find("docker:web\tweb\t-\t1\tno\tok"), std::string::npos);
-    EXPECT_EQ(run({"target", "remove", "web"}), 0);
-}
-
 TEST(CliHelpers, OtpauthUri)
 {
     EXPECT_EQ(otpauth_uri("a.b_c", 3, "X"),
               "otpauth://totp/WOLng:a.b_c-3?secret=X&issuer=WOLng&algorithm=SHA1&digits=6&period=30");
 }
 
-TEST_F(Cli, Machines)
+TEST_F(Cli, WithoutRelay)
 {
-    setup(ProgramKind::vmd);
-    EXPECT_EQ(run({"machine", "list"}), 2); // no machines in this program
-    int listings = 0;
-    std::uint32_t ttl = 0;
-    env.list_machines = [&](const ServiceConfig& c) {
-        ++listings;
-        ttl = c.cache_ttl;
-        return std::vector<MachineListing>{
-            {"libvirt",
-             std::nullopt,
-             {{Machine{"0f1e", "web", {Mac{2, 0, 0, 0, 0, 7}}}, "running"}, {Machine{"aa", "db", {}}, "shutoff"}}},
-            {"docker", std::nullopt, {{Machine{"web", "web", {Mac{2, 0, 0, 0, 0, 8}}}, "exited"}}},
-            {"compose", make_error("err_docker_connect", {"/s", "gone"}), {}}};
-    };
+    modules.pop_back();
+    store.keys = "[key 1]\nsecret = MFRGGZDFMZTWQ2LK\n";
+    EXPECT_EQ(run({"target", "grant", "aa-bb-cc-dd-ee-ff", "1"}), 1);
+    EXPECT_EQ(run({"target", "grant", "my host", "1"}), 0);
+    EXPECT_EQ(run({"target", "grant", "02:00:00:00:00:01", "1"}), 0); // the MAC of the host
+}
+
+TEST_F(Cli, ScanAndResolve)
+{
+    listings = {{"libvirt",
+                 std::nullopt,
+                 {{Target{"libvirt:0f1e", "web", {Mac{2, 0, 0, 0, 0, 7}}}, "running"},
+                  {Target{"libvirt:aa", "db", {}}, "shutoff"}}},
+                {"docker-container", std::nullopt, {{Target{"docker:web", "web", {Mac{2, 0, 0, 0, 0, 8}}}, "exited"}}},
+                {"docker-compose", make_error("err_docker_connect", {"/s", "gone"}), {}},
+                {"host", std::nullopt, {{Target{"host", "my host", {Mac{2, 0, 0, 0, 0, 1}}}, "-"}}}};
     store.config = "[machines]\ncache_ttl = 3\n";
-    EXPECT_EQ(run({"machine", "list"}), 0);
+    store.secrets = "[secret api]\nvalue = x\n";
+    EXPECT_EQ(run({"target", "scan"}), 0);
     EXPECT_EQ(ttl, 3U);
-    EXPECT_EQ(out.str(), "libvirt\tok\ndocker\tok\ncompose\tunavailable\tDocker at /s: gone\n"
-                         "libvirt:0f1e\tweb\t02:00:00:00:00:07\trunning\nlibvirt:aa\tdb\t-\tshutoff\n"
-                         "docker:web\tweb\t02:00:00:00:00:08\texited\n");
-    EXPECT_EQ(run({"machine", "frob"}), 2);
-    EXPECT_EQ(run({"machine", "list", "x"}), 2);
+    EXPECT_EQ(secrets_seen, 1U);
+    EXPECT_EQ(out.str(),
+              "libvirt\tok\ndocker-container\tok\ndocker-compose\tunavailable\tDocker at /s: gone\nhost\tok\n"
+              "libvirt:0f1e\tweb\t02:00:00:00:00:07\trunning\nlibvirt:aa\tdb\t-\tshutoff\n"
+              "docker:web\tweb\t02:00:00:00:00:08\texited\nhost\tmy host\t02:00:00:00:00:01\t-\n");
+    EXPECT_EQ(run({"target", "scan", "x"}), 2);
 
     store.keys = "[key 1]\nsecret = MFRGGZDFMZTWQ2LK\n";
-    listings = 0;
+    scans = 0;
     EXPECT_EQ(run({"target", "grant", "web", "1"}), 1);
     EXPECT_NE(err.str().find("libvirt:0f1e, docker:web"), std::string::npos);
     EXPECT_EQ(run({"target", "grant", "docker:web", "1"}), 0);
@@ -304,7 +307,113 @@ TEST_F(Cli, Machines)
                          "host\tmy host\t02:00:00:00:00:01\t1\tno\tok\n"
                          "libvirt:0f1e\tweb\t02:00:00:00:00:07\t1\tno\tok\n"
                          "libvirt:aa\tdb\t-\t1\tno\tok\n");
-    EXPECT_EQ(listings, 9); // once per command that needs it
+    EXPECT_EQ(scans, 10); // once per command that needs it
     store.config = "bad";
-    EXPECT_EQ(run({"machine", "list"}), 1);
+    EXPECT_EQ(run({"target", "scan"}), 1);
+}
+
+TEST_F(Cli, Secrets)
+{
+    EXPECT_EQ(run({"secret", "set", "api", "abc"}), 0);
+    EXPECT_EQ(store.secrets, "[secret api]\nvalue = abc\n");
+    stdin_text = " from-stdin \n";
+    EXPECT_EQ(run({"secret", "set", "b.key", "-"}), 0);
+    EXPECT_EQ(run({"secret", "list"}), 0);
+    EXPECT_EQ(out.str(), "api\nb.key\n");
+    EXPECT_NE(store.secrets.find("value = from-stdin"), std::string::npos);
+    EXPECT_EQ(run({"secret", "delete", "api"}), 0);
+    EXPECT_EQ(run({"secret", "delete", "api"}), 1);
+    EXPECT_NE(err.str().find("api"), std::string::npos);
+    EXPECT_EQ(run({"secret", "set", "a/b", "x"}), 1);
+    EXPECT_EQ(run({"secret", "set", "api"}), 2);
+    EXPECT_EQ(run({"secret", "delete", "api", "x"}), 2);
+    EXPECT_EQ(run({"secret", "frob", "api"}), 2);
+    EXPECT_EQ(run({"secret", "list", "x"}), 2);
+    EXPECT_EQ(run({"secret"}), 2);
+    store.fail_write = true;
+    EXPECT_EQ(run({"secret", "set", "api", "x"}), 1);
+    store.fail_write = false;
+    store.secrets = "bad";
+    EXPECT_EQ(run({"secret", "list"}), 1);
+}
+
+TEST_F(Cli, ModulesAndUnusedSections)
+{
+    store.config = "[priority]\nrelay = 7\nlibvirt = 3\n[libvirt]\nuri = qemu:///x\n";
+    EXPECT_EQ(run({"module", "list"}), 0);
+    EXPECT_EQ(out.str(), "docker-container\t1.0\t50\tloaded\nhost\t1.0\t100\tloaded\nlibvirt\t0.9\t80\tskipped\terr_x\n"
+                         "relay\t1.0\t7\tloaded\n");
+    EXPECT_EQ(run({"config", "check"}), 0);
+    EXPECT_EQ(out.str(), "Not used, the module is not installed: [libvirt]\n"
+                         "Not used, the module is not installed: [priority libvirt]\n");
+    EXPECT_EQ(run({"config", "set", "priority", "hyperv", "5"}), 0);
+    EXPECT_NE(store.config.find("hyperv = 5"), std::string::npos);
+    EXPECT_EQ(run({"config", "set", "priority", "nobody", "5"}), 0); // checked by config check
+    EXPECT_EQ(run({"config", "check"}), 1);
+    EXPECT_EQ(run({"module", "frob"}), 2);
+    EXPECT_EQ(run({"module", "list", "x"}), 2);
+    store.config = "bad";
+    EXPECT_EQ(run({"module", "list"}), 1);
+}
+
+namespace {
+
+class ListingModule : public Module {
+public:
+    ListingModule(std::string name, EventLoop& loop, Expected<std::vector<Target>> targets)
+        : name_(std::move(name)), loop_(loop), targets_(std::move(targets))
+    {
+    }
+    const std::string& name() const override { return name_; }
+    void configure(const ServiceConfig&) override {}
+    std::optional<Claim> claims(const Mac&) override { return std::nullopt; }
+    void ask(const Mac&, std::function<void(std::optional<Claim>)>) override {}
+    bool supports(const Target&, Action, bool) const override { return true; }
+    void perform(const Target&, const Mac&, const Request&, std::function<void(Outcome)>) override {}
+    void list(std::function<void(Expected<std::vector<Target>>)> done) override
+    {
+        loop_.post([this, done] { done(targets_); });
+    }
+    void state(const Target& t, std::function<void(Expected<std::string>)> done) override
+    {
+        loop_.post([t, done] {
+            done(t.id == "broken" ? Expected<std::string>(make_error("err_x")) : Expected<std::string>("on"));
+        });
+    }
+
+private:
+    std::string name_;
+    EventLoop& loop_;
+    Expected<std::vector<Target>> targets_;
+};
+
+} // namespace
+
+TEST(ScanModules, LoadsAll)
+{
+    FakeLoop loop;
+    EXPECT_TRUE(scan_modules({}, loop, nullptr).empty());
+    ListingModule a("a", loop, std::vector<Target>{{"m", "M", {}}, {"broken", "B", {}}});
+    ListingModule b("b", loop, make_error("err_x"));
+    const auto list = scan_modules({&a, &b}, loop, nullptr);
+    ASSERT_EQ(list.size(), 2U);
+    EXPECT_EQ(list[0].module, "a");
+    ASSERT_EQ(list[0].targets.size(), 2U);
+    EXPECT_EQ(list[0].targets[0].second, "on");
+    EXPECT_EQ(list[0].targets[1].second, "err_x");
+    EXPECT_TRUE(list[1].error);
+    EXPECT_TRUE(loop.stopped);
+}
+
+TEST(CliModuleHost, SecretsAndNoPackets)
+{
+    SecretMap secrets;
+    secrets["api"] = Secret(std::vector<std::uint8_t>{0x61});
+    auto host = make_cli_module_host(nullptr, secrets);
+    EXPECT_EQ(host->secret("api"), secrets["api"]);
+    EXPECT_FALSE(host->secret("none"));
+    Event e{"x", Level::info, {}};
+    EXPECT_FALSE(host->check(Datagram{}, Packet{}, "host", e));
+    EXPECT_EQ(host->translator(), nullptr);
+    host->changed();
 }

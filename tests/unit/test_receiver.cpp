@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#include "modules/host/host_module.hpp"
 #include "service/receiver.hpp"
 #include "unit/fakes.hpp"
 
@@ -20,26 +21,42 @@ public:
     }
 };
 
-class FakeExtension : public ReceiverExtension {
+// A raw module like the relay: claims one MAC and answers every unknown one (MOD-4).
+class FakeRaw : public Module {
 public:
-    void configure(const ServiceConfig&, ReceiverContext&) override { ++configured; }
-    void handle(const Datagram& d, const PacketParse& parse, Event event, ReceiverContext& context) override
+    explicit FakeRaw(ModuleHost& host) : host_(host) {}
+    const std::string& name() const override { return name_; }
+    void configure(const ServiceConfig&) override { ++configured; }
+    std::optional<Claim> claims(const Mac& mac) override
+    {
+        return mac == claimed ? std::optional<Claim>(Claim{{"ext", "ext", {mac}}, true}) : std::nullopt;
+    }
+    void ask(const Mac&, std::function<void(std::optional<Claim>)> done) override
+    {
+        done(Claim{{"ext", "ext", {}}, true});
+    }
+    bool supports(const Target&, Action, bool) const override { return true; }
+    void perform(const Target&, const Mac&, const Request&, std::function<void(Outcome)>) override {}
+    void handle(const Datagram& d, const PacketParse& parse, Event event) override
     {
         ++handled;
         last_reason = std::string(parse.reason);
         if (parse.valid()) {
-            result = context.check(d, *parse.packet, "ext", event);
+            result = host_.check(d, *parse.packet, "ext", event);
         }
-        (void)context.loop();
-        (void)context.config();
     }
-    bool claims(const Mac& mac) const override { return mac == claimed; }
+    void list(std::function<void(Expected<std::vector<Target>>)>) override {}
+    void state(const Target&, std::function<void(Expected<std::string>)>) override {}
 
     int configured = 0;
     int handled = 0;
     std::string last_reason;
     std::optional<VerifyResult> result;
     Mac claimed{};
+
+private:
+    ModuleHost& host_;
+    std::string name_ = "relay";
 };
 
 struct Fixture : ::testing::Test {
@@ -51,7 +68,7 @@ struct Fixture : ::testing::Test {
     CaptureSink sink;
     Logger log{sink, Level::debug};
     FakeListener* listener = nullptr;
-    FakeExtension ext;
+    FakeRaw* ext = nullptr;
     std::unique_ptr<Receiver> receiver;
     const HmacSha1* hmac = &system_hmac();
     std::optional<std::chrono::seconds> startup_window = std::chrono::seconds(0);
@@ -77,26 +94,34 @@ struct Fixture : ::testing::Test {
                        "[mac 02:00:00:00:00:31]\nrestart_delay = 5\n";
     }
 
-    void make(bool with_extension = false, ProgramKind kind = ProgramKind::hostd)
+    ReceiverDeps deps_for(bool with_extension)
     {
         ReceiverDeps deps;
-        deps.kind = kind;
         deps.log = &log;
         deps.clock = &clock;
         deps.loop = &loop;
         deps.network = &network;
         deps.store = &store;
-        deps.host = &host;
         deps.hmac = hmac;
-        deps.extension = with_extension ? &ext : nullptr;
+        deps.modules = {
+            [this](ModuleHost& h) { return std::make_unique<HostModule>(h, host, [] { return std::string("pc"); }); }};
+        if (with_extension) {
+            deps.modules.push_back([this](ModuleHost& h) {
+                auto m = std::make_unique<FakeRaw>(h);
+                ext = m.get();
+                return m;
+            });
+        }
         deps.startup_window = startup_window;
         deps.make_listener = [this](std::function<void(const Datagram&)>) {
             auto l = std::make_unique<FakeListener>();
             listener = l.get();
             return l;
         };
-        receiver = std::make_unique<Receiver>(deps);
+        return deps;
     }
+
+    void make(bool with_extension = false) { receiver = std::make_unique<Receiver>(deps_for(with_extension)); }
 
     Datagram datagram(const Mac& mac, std::optional<Action> action, std::uint16_t port = 9, std::int64_t offset = 0)
     {
@@ -123,8 +148,9 @@ TEST_F(Fixture, StartsAndStops)
     ASSERT_TRUE(receiver->start());
     EXPECT_EQ(receiver->endpoints(), (std::vector<std::string>{"9/IPv4", "9/IPv6"}));
     EXPECT_EQ(sink.field("started", "endpoints"), "9/IPv4,9/IPv6");
-    EXPECT_EQ(receiver->host_macs(), (std::set<Mac>{host_mac}));
     EXPECT_EQ(receiver->interfaces().size(), 2U);
+    EXPECT_EQ(receiver->router().names(), (ModuleNames{"host"}));
+    EXPECT_EQ(receiver->config().host_macs, std::vector<Mac>{host_mac});
     receiver->stop();
     receiver->stop();
     EXPECT_TRUE(network.stopped);
@@ -143,7 +169,7 @@ TEST_F(Fixture, StartFailures)
     store.fail_read = true;
     make();
     EXPECT_FALSE(receiver->start());
-    EXPECT_EQ(sink.count("config_invalid"), 3U);
+    EXPECT_EQ(sink.count("config_invalid"), 4U);
 
     store.fail_read = false;
     store.config = "[general]\nfoo = 1\nbad line\n";
@@ -159,15 +185,7 @@ TEST_F(Fixture, StartFailures)
     make();
     // All sockets fail.
     receiver = nullptr;
-    ReceiverDeps deps;
-    deps.kind = ProgramKind::hostd;
-    deps.log = &log;
-    deps.clock = &clock;
-    deps.loop = &loop;
-    deps.network = &network;
-    deps.store = &store;
-    deps.host = &host;
-    deps.hmac = hmac;
+    auto deps = deps_for(false);
     deps.make_listener = [](std::function<void(const Datagram&)>) {
         auto l = std::make_unique<FakeListener>();
         l->fail = {{9, Family::v4}, {9, Family::v6}};
@@ -203,8 +221,6 @@ TEST_F(Fixture, NetworkMonitorAndRebind)
     EXPECT_TRUE(listener->is_open(7, Family::v4));
     EXPECT_FALSE(listener->is_open(7, Family::v6));
     EXPECT_TRUE(listener->is_open(8, Family::v6));
-    // Default host MACs: all non-loopback interface MACs.
-    EXPECT_EQ(receiver->host_macs(), (std::set<Mac>{Mac{0x02, 0, 0, 0, 0, 0x99}}));
 
     NetInterface extra;
     extra.index = 3;
@@ -213,7 +229,7 @@ TEST_F(Fixture, NetworkMonitorAndRebind)
     listener->fail = {{7, Family::v4}};
     listener->opened.erase({7, Family::v4});
     network.on_change();
-    EXPECT_EQ(receiver->host_macs().size(), 2U);
+    EXPECT_EQ(receiver->interfaces().size(), 3U);
     EXPECT_EQ(sink.count("listen_changed"), 1U);
     EXPECT_EQ(sink.count("listen_failed"), 2U);
     network.fail_list = true;
@@ -455,25 +471,47 @@ TEST_F(Fixture, ExtensionAndAmbiguousTarget)
 {
     make(true);
     ASSERT_TRUE(receiver->start());
-    EXPECT_EQ(ext.configured, 1);
+    EXPECT_EQ(ext->configured, 1);
     receiver->handle(datagram(other_mac, Action::stop));
-    EXPECT_EQ(ext.handled, 1);
-    ASSERT_TRUE(ext.result);
-    EXPECT_EQ(ext.result->action, Action::stop);
+    EXPECT_EQ(ext->handled, 1);
+    ASSERT_TRUE(ext->result);
+    EXPECT_EQ(ext->result->action, Action::stop);
 
     auto d = datagram(other_mac, Action::stop);
     d.payload[102] = 0;
     d.payload[103] = 0;
     d.payload[104] = 0;
     receiver->handle(d);
-    EXPECT_EQ(ext.last_reason, "bad_keyid");
+    EXPECT_EQ(ext->last_reason, "bad_keyid");
 
-    ext.claimed = host_mac;
+    // Both claim: the host has the higher priority (MOD-3).
+    ext->claimed = host_mac;
     receiver->handle(datagram(host_mac, Action::shutdown));
-    EXPECT_EQ(sink.field("discarded", "reason"), "ambiguous_target");
+    EXPECT_EQ(sink.field("mac_conflict", "targets"), "host,ext");
+    EXPECT_EQ(host.scheduled.size(), 1U);
+    receiver->changed();
 
     store.config = "[host]\nenabled = no\nmac = 02:00:00:00:00:31\n";
-    // hostd has no [host] enabled: the extension is used with W1/W2/W3 programs.
+    receiver->reload();
+    EXPECT_EQ(sink.count("config_invalid"), 0U);
+    receiver->handle(datagram(host_mac, Action::stop));
+    EXPECT_EQ(ext->handled, 3);
+}
+
+TEST_F(Fixture, SecretsAndUnusedSections)
+{
+    store.secrets = "[secret api]\nvalue = abc\n";
+    store.config += "[relay]\nforward = 1.1.1.1:9\n[priority]\nrelay = 5\n";
+    make();
+    ASSERT_TRUE(receiver->start());
+    EXPECT_EQ(sink.count("section_unused"), 2U);
+    EXPECT_EQ(sink.last("section_unused")->level, Level::warn);
+    const auto s = receiver->secret("api");
+    ASSERT_TRUE(s);
+    EXPECT_EQ(std::string(s->bytes().begin(), s->bytes().end()), "abc");
+    EXPECT_FALSE(receiver->secret("other"));
+
+    store.secrets = "[secret bad/name]\nvalue = x\n";
     receiver->reload();
     EXPECT_EQ(sink.count("config_invalid"), 1U);
 }
@@ -494,7 +532,7 @@ TEST_F(Fixture, ReplayProtection)
     make(true);
     ASSERT_TRUE(receiver->start());
     receiver->handle(datagram(other_mac, Action::stop));
-    EXPECT_FALSE(ext.result);
+    EXPECT_FALSE(ext->result);
     EXPECT_EQ(sink.field("discarded", "reason"), "startup_window");
     receiver->handle(datagram(other_mac, std::nullopt));
     EXPECT_EQ(sink.field("discarded", "reason"), "totp_required");
@@ -507,17 +545,17 @@ TEST_F(Fixture, ReplayProtection)
     clock.unix += 1;
     const auto d = datagram(other_mac, Action::stop);
     receiver->handle(d);
-    ASSERT_TRUE(ext.result);
+    ASSERT_TRUE(ext->result);
     // Repeats are no failed attempts: no rate limit after 20.
     for (int i = 0; i < 20; ++i) {
-        ext.result.reset();
+        ext->result.reset();
         receiver->handle(d);
-        EXPECT_FALSE(ext.result);
+        EXPECT_FALSE(ext->result);
     }
     EXPECT_EQ(sink.field("discarded", "reason"), "replayed");
     EXPECT_EQ(sink.count("rate_limited"), 0U);
     receiver->handle(datagram(other_mac, Action::restart));
-    EXPECT_TRUE(ext.result);
+    EXPECT_TRUE(ext->result);
     // Kept for (2w+1)*30 s with w = 0.
     clock.unix += 29;
     receiver->handle(d);

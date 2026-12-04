@@ -40,7 +40,7 @@ Please include:
 
 - **What happened** and **what you expected**.
 - The **program** and its **version** (`<program> version`).
-- The **operating system** and **architecture**; for `wolng-vmd` the libvirt version, for Docker targets `docker version`.
+- The **operating system** and **architecture**; for libvirt targets the libvirt version, for Docker targets `docker version`.
 - The relevant **log lines** and the **configuration** (`<program> config show`). Logs never contain keys
   or codes; never post a key.
 - **Steps to reproduce**, if you can; even rough ones help.

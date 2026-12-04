@@ -152,4 +152,51 @@ std::vector<std::string> targets_using(const TargetMap& targets, std::uint32_t k
     return out;
 }
 
+bool valid_secret_name(std::string_view name)
+{
+    return !name.empty() && std::all_of(name.begin(), name.end(), [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' ||
+               c == '.';
+    });
+}
+
+SecretsLoad load_secrets(const IniDocument& document)
+{
+    SecretsLoad result;
+    for (const auto& section : document.sections) {
+        if (section.name != "secret" || !valid_secret_name(section.arg)) {
+            result.errors.push_back(make_error("err_store_bad_section", {section.location}));
+            continue;
+        }
+        if (result.secrets.count(section.arg) != 0) {
+            result.errors.push_back(make_error("err_store_duplicate_section", {section.location}));
+            continue;
+        }
+        std::optional<Secret> value;
+        for (const auto& e : section.entries) {
+            if (e.key != "value") {
+                result.errors.push_back(make_error("err_store_unknown_key", {e.location, e.key}));
+                continue;
+            }
+            value = Secret(std::vector<std::uint8_t>(e.value.begin(), e.value.end()));
+        }
+        if (!value) {
+            result.errors.push_back(make_error("err_store_missing_secret", {section.location}));
+            continue;
+        }
+        result.secrets.emplace(section.arg, std::move(*value));
+    }
+    return result;
+}
+
+IniDocument secrets_document(const SecretMap& secrets)
+{
+    IniDocument doc;
+    for (const auto& [name, value] : secrets) {
+        const auto bytes = value.bytes();
+        doc.add_section("secret", name).entries.push_back({"value", std::string(bytes.begin(), bytes.end()), {}});
+    }
+    return doc;
+}
+
 } // namespace wolng

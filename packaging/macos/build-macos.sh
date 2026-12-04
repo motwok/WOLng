@@ -11,7 +11,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-for program in wolng wolng-vmd wolng-relay wolng-hostd; do
+for program in wolng wolngd; do
     root="$work/$program/root"
     scripts="$work/$program/scripts"
     mkdir -p "$root" "$scripts"
@@ -19,7 +19,7 @@ for program in wolng wolng-vmd wolng-relay wolng-hostd; do
     cmake --install "$build" --component wolng-common --prefix "$root/usr/local"
     identifier=de.mo2000.wolng
     if [ "$program" != wolng ]; then
-        label="de.mo2000.wolng.${program#wolng-}"
+        label=de.mo2000.wolng.wolngd
         identifier=$label
         mkdir -p "$root/Library/LaunchDaemons"
         sed -e "s/@LABEL@/$label/g" -e "s/@PROGRAM@/$program/g" "$here/launchd.plist.in" \

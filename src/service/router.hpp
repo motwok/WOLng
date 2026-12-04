@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#pragma once
+
+#include "sdk/module.hpp"
+
+#include <cstddef>
+#include <deque>
+#include <functional>
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace wolng {
+
+// Packets kept while modules reload for an unknown MAC (MOD-3); more are passed on as if the module said no.
+constexpr std::size_t max_deferred = 64;
+
+// Profiles of the command module are instances created per configuration (MOD-1).
+using ProfileModuleFactory = std::function<std::unique_ptr<Module>(ModuleHost& host, const Profile& profile)>;
+
+struct ModuleSet {
+    std::vector<ModuleFactory> modules;
+    ProfileModuleFactory profiles; // the command module
+};
+
+// Assignment of MACs to modules by priority (MOD-2, MOD-3), checks, delays and one queue per target
+// (spec 10, MACH-4).
+class ModuleRouter {
+public:
+    ModuleRouter(ModuleHost& host, std::vector<std::unique_ptr<Module>> modules, ProfileModuleFactory profiles);
+    ~ModuleRouter();
+
+    // Names of the loaded modules, with command if profiles are possible (MOD-6).
+    const ModuleNames& names() const { return names_; }
+    void configure(const ServiceConfig& config);
+    void handle(const Datagram& d, const PacketParse& parse, Event event);
+    // A module's targets changed (ModuleHost::changed).
+    void changed() { conflicts_.clear(); }
+    void stop();
+
+    std::size_t pending_count() const { return pending_.size(); }
+    std::size_t deferred_count() const { return deferred_; }
+    // Modules and profile instances in the order they are asked.
+    std::vector<std::pair<std::string, std::uint32_t>> order() const;
+
+private:
+    struct Entry {
+        std::shared_ptr<Module> module;
+        std::uint32_t priority = 0;
+        bool profile = false;
+    };
+    struct Job {
+        std::shared_ptr<Module> module;
+        Target target;
+        Mac mac{};
+        Request request;
+        Event event;
+        std::int64_t due = 0;
+    };
+    struct Pending {
+        Job job;
+        EventLoop::TimerId timer = 0;
+    };
+    struct Queue {
+        std::deque<Job> jobs;
+        bool busy = false;
+    };
+    struct Asking {
+        Datagram datagram;
+        PacketParse parse;
+        Event event;
+        std::size_t next = 0;
+    };
+
+    void ask(std::shared_ptr<Asking> a);
+    void deliver(const std::shared_ptr<Module>& module, const Claim& claim, const Datagram& d, const PacketParse& parse,
+                 Event event);
+    void dispatch(Job job, bool with_totp);
+    void discard(Event event, std::string_view reason);
+    void drop_pending(const std::string& id, const Event& event);
+    void enqueue(Job job);
+    void run_next(const std::string& id);
+    void finished(const Job& job, const Outcome& outcome);
+
+    ModuleHost& host_;
+    std::vector<std::shared_ptr<Module>> fixed_;
+    ProfileModuleFactory profiles_;
+    ModuleNames names_;
+    ServiceConfig config_;
+    std::vector<std::pair<Profile, std::shared_ptr<Module>>> profile_modules_;
+    std::vector<Entry> ordered_;
+    std::set<std::pair<Mac, std::vector<std::string>>> conflicts_;
+    std::map<std::string, Pending> pending_;
+    std::map<std::string, Queue> queues_;
+    std::size_t deferred_ = 0;
+    std::uint64_t generation_ = 0;
+    std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
+};
+
+} // namespace wolng

@@ -22,6 +22,8 @@ set(WOLNG_UNIT_TESTS
   unit/test_posix.cpp
   unit/test_rate_limit.cpp
   unit/test_replay.cpp
+  unit/test_router.cpp
+  unit/test_host_module.cpp
   unit/test_receiver.cpp
   unit/test_relay.cpp
   unit/test_sender.cpp
@@ -30,9 +32,10 @@ set(WOLNG_UNIT_TESTS
   unit/test_verify.cpp
   unit/test_windows.cpp)
 
-set(WOLNG_TESTED_LIBS wolng_relay,wolng_machines,wolng_sender,wolng_service,wolng_platform,wolng_core)
-if(TARGET wolng_libvirt)
-  set(WOLNG_TESTED_LIBS wolng_libvirt,${WOLNG_TESTED_LIBS})
+set(WOLNG_TESTED_LIBS
+    wolng_modules,wolng_mod_host,wolng_mod_relay,wolng_mod_command,wolng_mod_docker_container,wolng_mod_docker_compose,wolng_docker_common,wolng_mod_hyperv,wolng_sender,wolng_service,wolng_sdk,wolng_platform,wolng_core)
+if(TARGET wolng_mod_libvirt)
+  set(WOLNG_TESTED_LIBS wolng_mod_libvirt,${WOLNG_TESTED_LIBS})
 endif()
 
 add_executable(wolng_tests ${WOLNG_UNIT_TESTS})
@@ -53,6 +56,6 @@ add_executable(wolng_integration_tests integration/test_integration.cpp)
 target_link_libraries(wolng_integration_tests PRIVATE wolng_platform GTest::gtest GTest::gtest_main)
 target_compile_definitions(wolng_integration_tests PRIVATE WOLNG_BIN_DIR="$<TARGET_FILE_DIR:wolng>"
                                                          WOLNG_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
-add_dependencies(wolng_integration_tests wolng wolng-hostd wolng-relay wolng-vmd)
+add_dependencies(wolng_integration_tests wolng wolngd)
 wolng_target_settings(wolng_integration_tests)
 add_test(NAME wolng_integration_tests COMMAND wolng_integration_tests)

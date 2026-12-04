@@ -13,17 +13,17 @@ namespace {
 
 constexpr std::uint64_t max_delay = 86400;
 
-KeyInfo uint_key(std::string_view name, std::uint64_t min, std::uint64_t max)
+KeyInfo uint_key(std::string_view name, std::uint64_t min, std::uint64_t max, std::string_view module = {})
 {
-    return {name, KeyType::uinteger, false, min, max};
+    return {name, KeyType::uinteger, false, min, max, module};
 }
 
-KeyInfo key(std::string_view name, KeyType type, bool list = false)
+KeyInfo key(std::string_view name, KeyType type, bool list = false, std::string_view module = {})
 {
-    return {name, type, list, 0, 0};
+    return {name, type, list, 0, 0, module};
 }
 
-std::vector<SectionInfo> build_schema(ProgramKind kind)
+std::vector<SectionInfo> build_schema()
 {
     std::vector<SectionInfo> s;
     s.push_back({"general",
@@ -31,68 +31,66 @@ std::vector<SectionInfo> build_schema(ProgramKind kind)
                  ArgKind::none,
                  {key("listen", KeyType::listen, true), key("rebind", KeyType::boolean), uint_key("totp_window", 0, 10),
                   uint_key("max_failures_per_minute", 1, 10000), uint_key("max_failures_total_per_minute", 1, 100000),
-                  key("log_level", KeyType::level)}});
-    SectionInfo host{"host",
-                     "Host",
-                     ArgKind::none,
-                     {key("mac", KeyType::mac, true), uint_key("shutdown_delay", 0, max_delay),
-                      uint_key("restart_delay", 0, max_delay)}};
-    if (kind != ProgramKind::hostd) {
-        host.keys.insert(host.keys.begin(), key("enabled", KeyType::boolean));
-    }
-    s.push_back(host);
-    SectionInfo mac{"mac",
-                    "Mac",
-                    ArgKind::mac,
-                    {uint_key("shutdown_delay", 0, max_delay), uint_key("restart_delay", 0, max_delay)}};
-    if (has_relay(kind)) {
-        mac.keys.push_back(key("forward", KeyType::forward, true));
-        mac.keys.push_back(key("strip_password", KeyType::boolean));
-        s.push_back({"relay",
-                     "Relay",
-                     ArgKind::none,
-                     {key("forward", KeyType::forward, true), key("forward_unknown", KeyType::boolean),
-                      key("strip_password", KeyType::boolean), key("protect_mode", KeyType::protect_mode),
-                      key("protect", KeyType::mac, true), uint_key("forward_rate", 1, 100000),
-                      uint_key("forward_burst", 1, 100000), uint_key("dedup_window", 0, 3600)}});
-    }
-    s.push_back(mac);
-    if (kind == ProgramKind::hyperv || kind == ProgramKind::vmd) {
-        s.push_back({"machines",
-                     "Machines",
-                     ArgKind::none,
-                     {uint_key("cache_ttl", 1, 1440), uint_key("shutdown_delay", 0, max_delay),
-                      uint_key("restart_delay", 0, max_delay)}});
-        SectionInfo profile{"profile",
-                            "Profile",
-                            ArgKind::name,
-                            {key("list", KeyType::command), key("status", KeyType::command),
-                             key("start", KeyType::command), key("shutdown", KeyType::command),
-                             key("shutdown_now", KeyType::command), key("stop", KeyType::command),
-                             key("reset", KeyType::command), key("restart", KeyType::command),
-                             key("running_states", KeyType::text, true), uint_key("timeout", 1, max_delay)}};
-        if (kind == ProgramKind::vmd) {
-            profile.keys.push_back(key("run_as", KeyType::text));
-        }
-        s.push_back(profile);
-        if (kind == ProgramKind::hyperv) {
-            s.push_back({"hyperv",
-                         "HyperV",
-                         ArgKind::none,
-                         {key("enabled", KeyType::boolean), uint_key("timeout", 1, max_delay)}});
-        } else {
-            s.push_back(
-                {"libvirt",
+                  key("log_level", KeyType::level)},
+                 {}});
+    s.push_back({"priority", "Priority", ArgKind::none, {uint_key("", 0, 1000)}, {}, true});
+    s.push_back({"host",
+                 "Host",
+                 ArgKind::none,
+                 {key("enabled", KeyType::boolean), key("mac", KeyType::mac, true),
+                  uint_key("shutdown_delay", 0, max_delay), uint_key("restart_delay", 0, max_delay)},
+                 {"host"}});
+    s.push_back({"relay",
+                 "Relay",
+                 ArgKind::none,
+                 {key("forward", KeyType::forward, true), key("forward_unknown", KeyType::boolean),
+                  key("strip_password", KeyType::boolean), key("protect_mode", KeyType::protect_mode),
+                  key("protect", KeyType::mac, true), uint_key("forward_rate", 1, 100000),
+                  uint_key("forward_burst", 1, 100000), uint_key("dedup_window", 0, 3600)},
+                 {"relay"}});
+    s.push_back(
+        {"mac",
+         "Mac",
+         ArgKind::mac,
+         {uint_key("shutdown_delay", 0, max_delay), uint_key("restart_delay", 0, max_delay),
+          key("forward", KeyType::forward, true, "relay"), key("strip_password", KeyType::boolean, false, "relay")},
+         {}});
+    s.push_back({"machines",
+                 "Machines",
+                 ArgKind::none,
+                 {uint_key("cache_ttl", 1, 1440), uint_key("shutdown_delay", 0, max_delay),
+                  uint_key("restart_delay", 0, max_delay)},
+                 {}});
+    SectionInfo profile{"profile",
+                        "Profile",
+                        ArgKind::name,
+                        {key("list", KeyType::command), key("status", KeyType::command), key("start", KeyType::command),
+                         key("shutdown", KeyType::command), key("shutdown_now", KeyType::command),
+                         key("stop", KeyType::command), key("reset", KeyType::command),
+                         key("restart", KeyType::command), key("running_states", KeyType::text, true),
+                         uint_key("timeout", 1, max_delay)},
+                        {"command"}};
+#if !defined(_WIN32)
+    profile.keys.push_back(key("run_as", KeyType::text));
+#endif
+    s.push_back(profile);
+    s.push_back({"hyperv",
+                 "HyperV",
+                 ArgKind::none,
+                 {key("enabled", KeyType::boolean), uint_key("timeout", 1, max_delay)},
+                 {"hyperv"}});
+    s.push_back({"libvirt",
                  "Libvirt",
                  ArgKind::none,
-                 {key("enabled", KeyType::boolean), key("uri", KeyType::text), uint_key("timeout", 1, max_delay)}});
-        }
-        s.push_back(
-            {"docker",
-             "Docker",
-             ArgKind::none,
-             {key("enabled", KeyType::boolean), key("socket", KeyType::text), uint_key("timeout", 1, max_delay)}});
-    }
+                 {key("enabled", KeyType::boolean), key("uri", KeyType::text), uint_key("timeout", 1, max_delay)},
+                 {"libvirt"}});
+    s.push_back({"docker",
+                 "Docker",
+                 ArgKind::none,
+                 {key("enabled", KeyType::boolean, false, "docker-container"), key("socket", KeyType::text),
+                  uint_key("timeout", 1, max_delay)},
+                 {"docker-container", "docker-compose"}});
+    s.push_back({"compose", "Compose", ArgKind::none, {key("enabled", KeyType::boolean)}, {"docker-compose"}});
     return s;
 }
 
@@ -135,16 +133,20 @@ struct Value {
 
 class Loader {
 public:
-    Loader(const IniDocument& doc, ProgramKind kind) : doc_(doc), kind_(kind) {}
+    Loader(const IniDocument& doc, const ModuleNames& loaded) : doc_(doc), loaded_(loaded) {}
 
     ConfigLoad run()
     {
         result_.config = default_config();
         std::set<std::string> mac_sections;
         for (const auto& section : doc_.sections) {
-            const auto* info = find_section(kind_, section.name);
+            const auto* info = find_section(section.name);
             if (info == nullptr) {
                 error("err_cfg_unknown_section", section.location, {section.name});
+                continue;
+            }
+            if (!is_loaded(*info, loaded_)) {
+                result_.unused.push_back(section.arg.empty() ? section.name : section.name + " " + section.arg);
                 continue;
             }
             std::string arg;
@@ -243,6 +245,13 @@ private:
                 error("err_cfg_unknown_key", e.location, {section.name, e.key});
                 continue;
             }
+            if (!is_loaded(info, *k, loaded_)) {
+                result_.unused.push_back(section.name + (arg.empty() ? "" : " " + arg) + " " + e.key);
+                continue;
+            }
+            if (info.any_key) {
+                priority_names_.emplace_back(e.key, e.location);
+            }
             const std::string id = section.name + "/" + e.key;
             if (!k->list && !seen_single_.insert(id + "/" + arg).second) {
                 error("err_cfg_duplicate_key", e.location, {e.key});
@@ -258,6 +267,12 @@ private:
     {
         auto& c = result_.config;
         auto has = [&](const char* k) { return v.count(k) != 0; };
+        if (section == "priority") {
+            for (auto& [name, value] : v) {
+                c.priority[name] = static_cast<std::uint32_t>(value.number);
+            }
+            return;
+        }
         if (section == "general") {
             if (has("listen")) {
                 c.listen = v["listen"].listen;
@@ -324,6 +339,10 @@ private:
             }
             if (has("restart_delay")) {
                 c.machine_restart_delay = static_cast<std::uint32_t>(v["restart_delay"].number);
+            }
+        } else if (section == "compose") {
+            if (has("enabled")) {
+                c.compose_enabled = v["enabled"].flag;
             }
         } else if (section == "hyperv" || section == "libvirt" || section == "docker") {
             const bool hyperv = section == "hyperv";
@@ -400,11 +419,24 @@ private:
                 result_.errors.push_back(make_error("err_cfg_profile_incomplete", {p.name}));
             }
         }
+        const auto& modules = release_modules();
+        for (const auto& [name, location] : priority_names_) {
+            const bool module = std::find(modules.begin(), modules.end(), name) != modules.end();
+            const bool profile = std::any_of(c.profiles.begin(), c.profiles.end(),
+                                             [&name = name](const Profile& p) { return p.name == name; });
+            if (module && loaded_.count(name) == 0) {
+                result_.unused.push_back("priority " + name);
+                c.priority.erase(name);
+            } else if (!module && !profile) {
+                error("err_cfg_priority_unknown", location, {name});
+            }
+        }
     }
 
     const IniDocument& doc_;
-    ProgramKind kind_;
+    const ModuleNames& loaded_;
     ConfigLoad result_;
+    std::vector<std::pair<std::string, std::string>> priority_names_; // name, location
     std::set<std::string> seen_single_;
 };
 
@@ -437,37 +469,40 @@ std::map<std::string, std::string> sections_of(const std::string& text)
 
 } // namespace
 
-std::string_view program_name(ProgramKind kind)
+const std::vector<std::string_view>& release_modules()
 {
-    static constexpr std::string_view names[] = {"wolng-vmd", "wolng-vmd", "wolng-relay", "wolng-hostd"};
-    return names[static_cast<std::size_t>(kind)];
+    static const std::vector<std::string_view> names = {"host",    "command",          "relay",         "hyperv",
+                                                        "libvirt", "docker-container", "docker-compose"};
+    return names;
 }
 
-std::string_view service_key_name(ProgramKind kind)
+ModuleNames all_modules()
 {
-    static constexpr std::string_view names[] = {"VM", "VM", "Relay", "Host"};
-    return names[static_cast<std::size_t>(kind)];
+    const auto& names = release_modules();
+    return ModuleNames(names.begin(), names.end());
 }
 
-bool has_relay(ProgramKind kind)
+std::uint32_t default_priority(std::string_view module)
 {
-    return kind != ProgramKind::hostd;
+    static constexpr std::pair<std::string_view, std::uint32_t> table[] = {
+        {"host", 100}, {"hyperv", 80}, {"libvirt", 80}, {"docker-compose", 60}, {"docker-container", 50}};
+    for (const auto& [name, priority] : table) {
+        if (name == module) {
+            return priority;
+        }
+    }
+    return module == "command" ? 40 : 0;
 }
 
-const std::vector<SectionInfo>& config_schema(ProgramKind kind)
+const std::vector<SectionInfo>& config_schema()
 {
-    static const std::vector<SectionInfo> schemas[] = {
-        build_schema(ProgramKind::hyperv),
-        build_schema(ProgramKind::vmd),
-        build_schema(ProgramKind::relay),
-        build_schema(ProgramKind::hostd),
-    };
-    return schemas[static_cast<std::size_t>(kind)];
+    static const std::vector<SectionInfo> schema = build_schema();
+    return schema;
 }
 
-const SectionInfo* find_section(ProgramKind kind, std::string_view name)
+const SectionInfo* find_section(std::string_view name)
 {
-    for (const auto& s : config_schema(kind)) {
+    for (const auto& s : config_schema()) {
         if (s.name == name) {
             return &s;
         }
@@ -477,12 +512,26 @@ const SectionInfo* find_section(ProgramKind kind, std::string_view name)
 
 const KeyInfo* find_key(const SectionInfo& section, std::string_view key)
 {
+    if (section.any_key) {
+        return key.empty() ? nullptr : &section.keys.front();
+    }
     for (const auto& k : section.keys) {
         if (k.name == key) {
             return &k;
         }
     }
     return nullptr;
+}
+
+bool is_loaded(const SectionInfo& section, const ModuleNames& loaded)
+{
+    return section.modules.empty() || std::any_of(section.modules.begin(), section.modules.end(),
+                                                  [&loaded](std::string_view m) { return loaded.count(m) != 0; });
+}
+
+bool is_loaded(const SectionInfo& section, const KeyInfo& key, const ModuleNames& loaded)
+{
+    return key.module.empty() ? is_loaded(section, loaded) : loaded.count(key.module) != 0;
 }
 
 std::optional<std::string> canonical_arg(ArgKind kind, std::string_view arg)
@@ -502,7 +551,8 @@ std::optional<std::string> canonical_arg(ArgKind kind, std::string_view arg)
 
 bool is_cross_key_rule(std::string_view error_id)
 {
-    return error_id == "err_cfg_protect_empty" || error_id == "err_cfg_profile_incomplete";
+    return error_id == "err_cfg_protect_empty" || error_id == "err_cfg_profile_incomplete" ||
+           error_id == "err_cfg_priority_unknown";
 }
 
 std::string default_docker_socket()
@@ -531,13 +581,26 @@ ServiceConfig default_config()
     return c;
 }
 
-ConfigLoad load_config(const IniDocument& document, ProgramKind kind)
+ConfigLoad load_config(const IniDocument& document, const ModuleNames& loaded)
 {
-    return Loader(document, kind).run();
+    return Loader(document, loaded).run();
 }
 
-std::string format_config(const ServiceConfig& c, ProgramKind kind)
+std::uint32_t ServiceConfig::priority_of(std::string_view module) const
 {
+    const auto it = priority.find(std::string(module));
+    return it != priority.end() ? it->second : default_priority(module);
+}
+
+std::uint32_t ServiceConfig::profile_priority(std::string_view profile) const
+{
+    const auto it = priority.find(std::string(profile));
+    return it != priority.end() ? it->second : priority_of("command");
+}
+
+std::string format_config(const ServiceConfig& c, const ModuleNames& loaded)
+{
+    const auto has = [&loaded](std::string_view m) { return loaded.count(m) != 0; };
     std::string out;
     std::vector<std::string> lines;
     for (const auto& l : c.listen) {
@@ -551,17 +614,30 @@ std::string format_config(const ServiceConfig& c, ProgramKind kind)
     append_section(out, "general", lines);
 
     lines.clear();
-    if (kind != ProgramKind::hostd) {
-        lines.push_back("enabled = " + yes_no(c.host_enabled));
+    for (const auto& m : release_modules()) {
+        if (has(m)) {
+            lines.push_back(std::string(m) + " = " + std::to_string(c.priority_of(m)));
+        }
     }
-    for (const auto& m : c.host_macs) {
-        lines.push_back("mac = " + format_mac(m));
+    if (has("command")) {
+        for (const auto& p : c.profiles) {
+            lines.push_back(p.name + " = " + std::to_string(c.profile_priority(p.name)));
+        }
     }
-    lines.push_back("shutdown_delay = " + std::to_string(c.host_shutdown_delay));
-    lines.push_back("restart_delay = " + std::to_string(c.host_restart_delay));
-    append_section(out, "host", lines);
+    append_section(out, "priority", lines);
 
-    if (has_relay(kind)) {
+    if (has("host")) {
+        lines.clear();
+        lines.push_back("enabled = " + yes_no(c.host_enabled));
+        for (const auto& m : c.host_macs) {
+            lines.push_back("mac = " + format_mac(m));
+        }
+        lines.push_back("shutdown_delay = " + std::to_string(c.host_shutdown_delay));
+        lines.push_back("restart_delay = " + std::to_string(c.host_restart_delay));
+        append_section(out, "host", lines);
+    }
+
+    if (has("relay")) {
         lines.clear();
         for (const auto& f : c.forward) {
             lines.push_back("forward = " + f.text);
@@ -578,28 +654,37 @@ std::string format_config(const ServiceConfig& c, ProgramKind kind)
         append_section(out, "relay", lines);
     }
 
-    if (kind == ProgramKind::hyperv || kind == ProgramKind::vmd) {
+    lines.clear();
+    lines.push_back("cache_ttl = " + std::to_string(c.cache_ttl));
+    lines.push_back("shutdown_delay = " + std::to_string(c.machine_shutdown_delay));
+    lines.push_back("restart_delay = " + std::to_string(c.machine_restart_delay));
+    append_section(out, "machines", lines);
+    if (has("hyperv")) {
         lines.clear();
-        lines.push_back("cache_ttl = " + std::to_string(c.cache_ttl));
-        lines.push_back("shutdown_delay = " + std::to_string(c.machine_shutdown_delay));
-        lines.push_back("restart_delay = " + std::to_string(c.machine_restart_delay));
-        append_section(out, "machines", lines);
+        lines.push_back("enabled = " + yes_no(c.hyperv_enabled.value_or(true)));
+        lines.push_back("timeout = " + std::to_string(c.hyperv_timeout));
+        append_section(out, "hyperv", lines);
+    }
+    if (has("libvirt")) {
         lines.clear();
-        if (kind == ProgramKind::hyperv) {
-            lines.push_back("enabled = " + yes_no(c.hyperv_enabled.value_or(true)));
-            lines.push_back("timeout = " + std::to_string(c.hyperv_timeout));
-            append_section(out, "hyperv", lines);
-        } else {
-            lines.push_back("enabled = " + yes_no(c.libvirt_enabled.value_or(true)));
-            lines.push_back("uri = " + c.libvirt_uri);
-            lines.push_back("timeout = " + std::to_string(c.libvirt_timeout));
-            append_section(out, "libvirt", lines);
+        lines.push_back("enabled = " + yes_no(c.libvirt_enabled.value_or(true)));
+        lines.push_back("uri = " + c.libvirt_uri);
+        lines.push_back("timeout = " + std::to_string(c.libvirt_timeout));
+        append_section(out, "libvirt", lines);
+    }
+    if (has("docker-container") || has("docker-compose")) {
+        lines.clear();
+        if (has("docker-container")) {
+            lines.push_back("enabled = " + yes_no(c.docker_enabled.value_or(true)));
         }
-        lines.clear();
-        lines.push_back("enabled = " + yes_no(c.docker_enabled.value_or(true)));
         lines.push_back("socket = " + c.docker_socket);
         lines.push_back("timeout = " + std::to_string(c.docker_timeout));
         append_section(out, "docker", lines);
+    }
+    if (has("docker-compose")) {
+        append_section(out, "compose", {"enabled = " + yes_no(c.compose_enabled.value_or(true))});
+    }
+    if (has("command")) {
         for (const auto& p : c.profiles) {
             lines.clear();
             const std::pair<const char*, const std::string*> commands[] = {{"list", &p.list},
@@ -634,23 +719,26 @@ std::string format_config(const ServiceConfig& c, ProgramKind kind)
         if (m.restart_delay) {
             lines.push_back("restart_delay = " + std::to_string(*m.restart_delay));
         }
-        if (m.forward) {
-            for (const auto& f : *m.forward) {
-                lines.push_back("forward = " + f.text);
+        if (has("relay")) {
+            if (m.forward) {
+                for (const auto& f : *m.forward) {
+                    lines.push_back("forward = " + f.text);
+                }
             }
-        }
-        if (m.strip_password) {
-            lines.push_back("strip_password = " + yes_no(*m.strip_password));
+            if (m.strip_password) {
+                lines.push_back("strip_password = " + yes_no(*m.strip_password));
+            }
         }
         append_section(out, "mac " + format_mac(m.mac), lines);
     }
     return out;
 }
 
-std::vector<std::string> changed_sections(const ServiceConfig& before, const ServiceConfig& after, ProgramKind kind)
+std::vector<std::string> changed_sections(const ServiceConfig& before, const ServiceConfig& after,
+                                          const ModuleNames& loaded)
 {
-    const auto a = sections_of(format_config(before, kind));
-    const auto b = sections_of(format_config(after, kind));
+    const auto a = sections_of(format_config(before, loaded));
+    const auto b = sections_of(format_config(after, loaded));
     std::set<std::string> names;
     for (const auto& [name, body] : a) {
         names.insert(name);

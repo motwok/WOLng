@@ -48,6 +48,11 @@ Event packet_event(std::string name, const Datagram& d)
 Receiver::Receiver(ReceiverDeps deps) : deps_(std::move(deps)), failures_(10.0 / 60.0, 10)
 {
     listener_ = deps_.make_listener([this](const Datagram& d) { handle(d); });
+    std::vector<std::unique_ptr<Module>> modules;
+    for (const auto& make : deps_.modules) {
+        modules.push_back(make(*this));
+    }
+    router_ = std::make_unique<ModuleRouter>(*this, std::move(modules), deps_.profiles);
 }
 
 Receiver::~Receiver()
@@ -71,7 +76,8 @@ Expected<Receiver::Loaded> Receiver::load()
     auto config = deps_.store->read_config();
     auto targets = deps_.store->read_targets();
     auto keys = deps_.store->read_keys();
-    for (auto* r : {&config, &targets, &keys}) {
+    auto secrets = deps_.store->read_secrets();
+    for (auto* r : {&config, &targets, &keys, &secrets}) {
         if (!*r) {
             errors.push_back(r->error());
         } else {
@@ -79,17 +85,26 @@ Expected<Receiver::Loaded> Receiver::load()
         }
     }
     if (errors.empty()) {
-        auto c = load_config(config->document, deps_.kind);
+        auto c = load_config(config->document, router_->names());
         auto t = load_targets(targets->document);
         auto k = load_keys(keys->document);
-        wipe(keys->document);
-        for (auto* list : {&c.errors, &t.errors, &k.errors}) {
+        auto s = load_secrets(secrets->document);
+        for (auto* list : {&c.errors, &t.errors, &k.errors, &s.errors}) {
             errors.insert(errors.end(), list->begin(), list->end());
         }
-        loaded = Loaded{std::move(c.config), std::move(t.targets), std::move(k.keys)};
+        if (errors.empty()) {
+            for (const auto& name : c.unused) {
+                Event e{"section_unused", Level::warn, {}};
+                e.add("section", name);
+                deps_.log->write(e);
+            }
+        }
+        loaded = Loaded{std::move(c.config), std::move(t.targets), std::move(k.keys), std::move(s.secrets)};
     }
-    if (keys) {
-        wipe(keys->document);
+    for (auto* r : {&keys, &secrets}) {
+        if (*r) {
+            wipe((*r)->document);
+        }
     }
     if (!errors.empty()) {
         for (const auto& error : errors) {
@@ -107,6 +122,7 @@ void Receiver::apply(Loaded loaded)
     config_ = std::move(loaded.config);
     targets_ = std::move(loaded.targets);
     keys_ = std::move(loaded.keys);
+    secrets_ = std::move(loaded.secrets);
     deps_.log->set_level(level_override_.value_or(config_.log_level));
     const double per_ip = config_.max_failures_per_minute;
     const double total = config_.max_failures_total_per_minute;
@@ -116,9 +132,7 @@ void Receiver::apply(Loaded loaded)
     } else {
         global_failures_.emplace(total / 60.0, total, deps_.clock->steady());
     }
-    if (deps_.extension != nullptr) {
-        deps_.extension->configure(config_, *this);
-    }
+    router_->configure(config_);
 }
 
 Status Receiver::start(std::optional<Level> level)
@@ -133,7 +147,6 @@ Status Receiver::start(std::optional<Level> level)
     if (interfaces) {
         interfaces_ = std::move(*interfaces);
     }
-    refresh_network();
     update_sockets(true);
     if (endpoints().empty()) {
         return make_error("err_no_socket");
@@ -165,7 +178,6 @@ void Receiver::network_changed()
     if (list) {
         interfaces_ = std::move(*list);
     }
-    refresh_network();
     update_sockets(false);
     Event e{"listen_changed", Level::info, {}};
     e.add("endpoints", join(endpoints(), ","));
@@ -179,9 +191,7 @@ void Receiver::stop()
     }
     running_ = false;
     deps_.network->stop();
-    if (deps_.extension != nullptr) {
-        deps_.extension->stop();
-    }
+    router_->stop();
     for (const auto& entry : config_.listen) {
         for (auto family : {Family::v4, Family::v6}) {
             listener_->close(entry.port, family);
@@ -207,7 +217,7 @@ void Receiver::reload()
     if (!loaded) {
         return;
     }
-    auto sections = changed_sections(config_, loaded->config, deps_.kind);
+    auto sections = changed_sections(config_, loaded->config, router_->names());
     if (!(targets_ == loaded->targets)) {
         sections.push_back("targets");
     }
@@ -216,7 +226,6 @@ void Receiver::reload()
     }
     const auto old_listen = config_.listen;
     apply(std::move(*loaded));
-    refresh_network();
     for (const auto& entry : old_listen) {
         for (auto family : {Family::v4, Family::v6}) {
             listener_->close(entry.port, family);
@@ -227,20 +236,6 @@ void Receiver::reload()
     Event e{"config_reloaded", Level::info, {}};
     e.add("sections", sections.empty() ? "-" : join(sections, ","));
     deps_.log->write(e);
-}
-
-void Receiver::refresh_network()
-{
-    host_macs_.clear();
-    if (!config_.host_macs.empty()) {
-        host_macs_.insert(config_.host_macs.begin(), config_.host_macs.end());
-        return;
-    }
-    for (const auto& nic : interfaces_) {
-        if (!nic.loopback && nic.mac && is_usable_mac(*nic.mac)) {
-            host_macs_.insert(*nic.mac);
-        }
-    }
 }
 
 void Receiver::update_sockets(bool log_failures)
@@ -394,25 +389,8 @@ void Receiver::handle(const Datagram& d)
         log_discard(event, parse.reason);
         return;
     }
-    const Mac& mac = parse.packet->mac;
-    event.add("mac", format_mac(mac));
-    if (config_.host_enabled && host_macs_.count(mac) != 0) {
-        if (!parse.reason.empty()) {
-            log_discard(event, parse.reason);
-            return;
-        }
-        if (deps_.extension != nullptr && deps_.extension->claims(mac)) {
-            log_discard(event, "ambiguous_target");
-            return;
-        }
-        handle_host(d, *parse.packet, event);
-        return;
-    }
-    if (deps_.extension != nullptr) {
-        deps_.extension->handle(d, parse, event, *this);
-        return;
-    }
-    log_discard(event, parse.reason.empty() ? "unknown_target" : parse.reason);
+    event.add("mac", format_mac(parse.packet->mac));
+    router_->handle(d, parse, std::move(event));
 }
 
 std::optional<VerifyResult> Receiver::check(const Datagram& d, const Packet& packet, const std::string& target_id,
@@ -480,69 +458,13 @@ std::optional<VerifyResult> Receiver::check(const Datagram& d, const Packet& pac
     return r;
 }
 
-void Receiver::handle_host(const Datagram& d, const Packet& packet, Event event)
+std::optional<Secret> Receiver::secret(std::string_view name)
 {
-    const auto r = check(d, packet, "host", event);
-    if (!r) {
-        return;
+    const auto it = secrets_.find(name);
+    if (it == secrets_.end()) {
+        return std::nullopt;
     }
-    const bool supported = r->action == Action::shutdown || r->action == Action::restart ||
-                           r->action == Action::shutdown_now || (r->action == Action::start && r->with_totp);
-    if (!supported) {
-        log_discard(event, "action_not_supported");
-        return;
-    }
-    execute_host(r->action, d, event);
-}
-
-void Receiver::execute_host(Action action, const Datagram& d, Event event)
-{
-    auto& log = *deps_.log;
-    const auto* translator = deps_.translator;
-    const auto failed = [&log, translator](Event e, const Error& error) {
-        e.name = "action_failed";
-        e.level = Level::error;
-        e.add("error", render(translator, error));
-        log.write(e);
-    };
-    if (action == Action::start) {
-        deps_.host->cancel([&log, failed, event](Expected<bool> r) mutable {
-            if (!r) {
-                failed(event, r.error());
-                return;
-            }
-            event.name = *r ? "pending_canceled" : "state_unchanged";
-            log.write(event);
-        });
-        return;
-    }
-    const auto* overrides = config_.find_mac(*parse_mac(*event.find("mac")));
-    std::uint32_t delay = 0;
-    if (action == Action::shutdown) {
-        delay = overrides != nullptr && overrides->shutdown_delay ? *overrides->shutdown_delay
-                                                                  : config_.host_shutdown_delay;
-    } else if (action == Action::restart) {
-        delay =
-            overrides != nullptr && overrides->restart_delay ? *overrides->restart_delay : config_.host_restart_delay;
-    }
-    const auto os_action = action == Action::restart ? Action::restart : Action::shutdown;
-    const auto message =
-        render(deps_.translator, os_action == Action::restart ? "msg_host_restart" : "msg_host_shutdown",
-               {format_ip(d.source)});
-    const auto due = deps_.clock->unix_time() + delay;
-    deps_.host->schedule(os_action, delay, message, [&log, failed, event, delay, due](Status st) mutable {
-        if (!st) {
-            failed(event, st.error());
-            return;
-        }
-        if (delay > 0) {
-            event.name = "pending_scheduled";
-            event.add("delay", std::to_string(delay)).add("due", format_utc(due));
-        } else {
-            event.name = "executed";
-        }
-        log.write(event);
-    });
+    return it->second;
 }
 
 } // namespace wolng

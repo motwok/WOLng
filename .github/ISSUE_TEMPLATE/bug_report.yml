@@ -34,11 +34,13 @@ body:
       label: Which program?
       options:
         - wolng (sender)
-        - wolng-vmd (Hyper-V)
-        - wolng-vmd (libvirt)
-        - wolng-vmd (Docker)
-        - wolng-relay
-        - wolng-hostd
+        - wolngd (host)
+        - wolngd (relay)
+        - wolngd (Hyper-V)
+        - wolngd (libvirt)
+        - wolngd (Docker containers)
+        - wolngd (Compose stacks)
+        - wolngd (own profile)
     validations:
       required: true
 

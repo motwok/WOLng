@@ -101,11 +101,19 @@ else()
 endif()
 wolng_target_settings(wolng_platform)
 
+# Module interface and helpers (BLD-4).
+add_library(wolng_sdk STATIC
+  sdk/machines.cpp
+  sdk/module.cpp)
+target_link_libraries(wolng_sdk PUBLIC wolng_platform)
+wolng_target_settings(wolng_sdk)
+
 add_library(wolng_service STATIC
   service/cli.cpp
   service/daemon.cpp
-  service/receiver.cpp)
-target_link_libraries(wolng_service PUBLIC wolng_platform)
+  service/receiver.cpp
+  service/router.cpp)
+target_link_libraries(wolng_service PUBLIC wolng_sdk)
 wolng_target_settings(wolng_service)
 
 add_library(wolng_sender STATIC
@@ -113,6 +121,54 @@ add_library(wolng_sender STATIC
   sender/sender.cpp)
 target_link_libraries(wolng_sender PUBLIC wolng_service)
 wolng_target_settings(wolng_sender)
+
+function(wolng_module name)
+  add_library(${name} STATIC ${ARGN})
+  target_link_libraries(${name} PUBLIC wolng_sdk)
+  wolng_target_settings(${name})
+endfunction()
+
+wolng_module(wolng_mod_host modules/host/host_module.cpp)
+wolng_module(wolng_mod_relay modules/relay/relay.cpp)
+wolng_module(wolng_mod_command modules/command/command_platform.cpp)
+
+find_package(nlohmann_json CONFIG REQUIRED)
+if(WIN32)
+  wolng_module(wolng_docker_common modules/docker-common/docker_backend.cpp modules/docker-common/http.cpp
+               modules/docker-common/transport_windows.cpp)
+else()
+  wolng_module(wolng_docker_common modules/docker-common/docker_backend.cpp modules/docker-common/http.cpp
+               modules/docker-common/transport_posix.cpp)
+endif()
+target_link_libraries(wolng_docker_common PUBLIC nlohmann_json::nlohmann_json)
+wolng_module(wolng_mod_docker_container modules/docker-container/docker_container.cpp)
+target_link_libraries(wolng_mod_docker_container PUBLIC wolng_docker_common)
+wolng_module(wolng_mod_docker_compose modules/docker-compose/docker_compose.cpp)
+target_link_libraries(wolng_mod_docker_compose PUBLIC wolng_docker_common)
+
+if(WIN32)
+  wolng_module(wolng_mod_hyperv modules/hyperv/hyperv_backend.cpp modules/hyperv/wmi_windows.cpp)
+  target_link_libraries(wolng_mod_hyperv PUBLIC wbemuuid oleaut32)
+else()
+  # The backend is tested with a fake WMI on every OS.
+  wolng_module(wolng_mod_hyperv modules/hyperv/hyperv_backend.cpp)
+endif()
+
+set(WOLNG_BUILTIN wolng_mod_host wolng_mod_relay wolng_mod_command wolng_mod_docker_container
+    wolng_mod_docker_compose)
+if(WIN32)
+  list(APPEND WOLNG_BUILTIN wolng_mod_hyperv)
+elseif(NOT APPLE)
+  find_path(LIBVIRT_INCLUDE_DIR libvirt/libvirt.h REQUIRED)
+  wolng_module(wolng_mod_libvirt modules/libvirt/libvirt_api.cpp modules/libvirt/libvirt_backend.cpp)
+  target_include_directories(wolng_mod_libvirt PUBLIC "${LIBVIRT_INCLUDE_DIR}")
+  target_link_libraries(wolng_mod_libvirt PUBLIC ${CMAKE_DL_LIBS})
+  list(APPEND WOLNG_BUILTIN wolng_mod_libvirt)
+endif()
+
+add_library(wolng_modules STATIC modules/builtin.cpp)
+target_link_libraries(wolng_modules PUBLIC wolng_service ${WOLNG_BUILTIN})
+wolng_target_settings(wolng_modules)
 
 function(wolng_program name library)
   add_executable(${name} apps/${name}/main.cpp)
@@ -127,43 +183,7 @@ function(wolng_program name library)
 endfunction()
 
 wolng_program(wolng wolng_sender)
-wolng_program(wolng-hostd wolng_service)
-
-add_library(wolng_relay STATIC relay/relay.cpp)
-target_link_libraries(wolng_relay PUBLIC wolng_service)
-wolng_target_settings(wolng_relay)
-wolng_program(wolng-relay wolng_relay)
-
-find_package(nlohmann_json CONFIG REQUIRED)
-if(WIN32)
-  set(WOLNG_MACHINES_OS docker/transport_windows.cpp hyperv/wmi_windows.cpp)
-else()
-  set(WOLNG_MACHINES_OS docker/transport_posix.cpp)
-endif()
-add_library(wolng_machines STATIC
-  cmdmod/command_platform.cpp
-  docker/docker_backend.cpp
-  docker/http.cpp
-  ${WOLNG_MACHINES_OS}
-  hyperv/hyperv_backend.cpp
-  machines/machines.cpp
-  machines/platforms.cpp)
-target_link_libraries(wolng_machines PUBLIC wolng_relay nlohmann_json::nlohmann_json)
-if(WIN32)
-  target_link_libraries(wolng_machines PUBLIC wbemuuid oleaut32)
-endif()
-wolng_target_settings(wolng_machines)
-
-if(NOT WIN32 AND NOT APPLE)
-  find_path(LIBVIRT_INCLUDE_DIR libvirt/libvirt.h REQUIRED)
-  add_library(wolng_libvirt STATIC libvirt/libvirt_api.cpp libvirt/libvirt_backend.cpp)
-  target_include_directories(wolng_libvirt PUBLIC "${LIBVIRT_INCLUDE_DIR}")
-  target_link_libraries(wolng_libvirt PUBLIC wolng_machines ${CMAKE_DL_LIBS})
-  wolng_target_settings(wolng_libvirt)
-  wolng_program(wolng-vmd wolng_libvirt)
-else()
-  wolng_program(wolng-vmd wolng_machines)
-endif()
+wolng_program(wolngd wolng_modules)
 
 # Catalogs besides the message table compiled into the programs (L10N-2): gettext on Linux, a bundle on macOS.
 file(GLOB WOLNG_PO CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/l10n/*.po")

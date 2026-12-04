@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-#include "hyperv/hyperv_backend.hpp"
+#include "modules/hyperv/hyperv_backend.hpp"
 #include "unit/fakes.hpp"
 
 #if defined(_WIN32)
@@ -255,24 +255,18 @@ TEST_F(HyperV, LookupAndState)
 #if defined(_WIN32)
 TEST(HyperVPlatforms, Factory)
 {
-    FakeLoop loop;
-    CaptureSink sink;
-    Logger log(sink);
-    class NoRunner : public ProcessRunner {
-    public:
-        void run(const std::vector<std::string>&, std::chrono::seconds, std::function<void(ProcessResult)>) override {}
-        void run_as(const std::string&, const std::vector<std::string>&, std::chrono::seconds,
-                    std::function<void(ProcessResult)>) override
-        {
-        }
-    } runner;
-    const PlatformDeps deps{loop, runner, log, thread_worker()};
+    FakeModuleHost host;
+    auto module = make_hyperv_module(host);
+    EXPECT_EQ(module->name(), "hyperv");
     ServiceConfig c = default_config();
-    const auto on = hyperv_platforms(c, deps);
-    ASSERT_EQ(on.size(), 1U);
-    EXPECT_EQ(on[0]->name(), "hyperv");
     c.hyperv_enabled = false;
-    EXPECT_TRUE(hyperv_platforms(c, deps).empty());
+    module->configure(c);
+    EXPECT_FALSE(module->supports(Target{}, Action::start, true));
+    host.inline_worker.hold = true;
+    c.hyperv_enabled = true;
+    module->configure(c);
+    EXPECT_TRUE(module->supports(Target{}, Action::start, true));
+    module->stop();
 }
 #endif
 

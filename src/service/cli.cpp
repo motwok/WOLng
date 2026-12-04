@@ -18,6 +18,8 @@ struct StoreData {
     ServiceConfig config;
     TargetMap targets;
     KeyMap keys;
+    SecretMap secrets;
+    std::vector<std::string> unused;
     std::vector<Error> errors;
 };
 
@@ -30,7 +32,7 @@ public:
         try {
             return dispatch(args);
         } catch (const UsageError&) {
-            print_error(make_error("err_usage", {std::string(program_name(env_.kind))}));
+            print_error(make_error("err_usage", {std::string(daemon_name)}));
             return 2;
         }
     }
@@ -45,16 +47,16 @@ private:
         const auto& cmd = args[0];
         if (cmd == "help" || cmd == "-h") {
             expect_count(1);
-            *env_.out << render(env_.translator, "help_service", {std::string(program_name(env_.kind))}) << '\n';
+            *env_.out << render(env_.translator, "help_service", {std::string(daemon_name)}) << '\n';
             return 0;
         }
         if (cmd == "version") {
             expect_count(1);
-            *env_.out << program_name(env_.kind) << ' ' << version_string << '\n';
+            *env_.out << daemon_name << ' ' << version_string << '\n';
             return 0;
         }
-        const bool machines = cmd == "machine" && env_.list_machines;
-        if (cmd != "run" && cmd != "service" && cmd != "config" && cmd != "key" && cmd != "target" && !machines) {
+        if (cmd != "run" && cmd != "service" && cmd != "config" && cmd != "key" && cmd != "secret" && cmd != "target" &&
+            cmd != "module") {
             throw UsageError{};
         }
         if (!env_.is_admin()) {
@@ -74,10 +76,27 @@ private:
         if (cmd == "key") {
             return key();
         }
-        if (machines) {
-            return machine();
+        if (cmd == "secret") {
+            return secret();
+        }
+        if (cmd == "module") {
+            return module();
         }
         return target();
+    }
+
+    // Names of the loaded modules (MOD-6).
+    ModuleNames loaded() const
+    {
+        if (!loaded_) {
+            loaded_.emplace();
+            for (const auto& m : env_.modules()) {
+                if (!m.skipped) {
+                    loaded_->insert(m.name);
+                }
+            }
+        }
+        return *loaded_;
     }
 
     void expect_count(std::size_t n) const
@@ -162,26 +181,33 @@ private:
         auto config = store.read_config();
         auto targets = store.read_targets();
         auto keys = store.read_keys();
-        for (auto* r : {&config, &targets, &keys}) {
+        auto secrets = store.read_secrets();
+        for (auto* r : {&config, &targets, &keys, &secrets}) {
             if (!*r) {
                 d.errors.push_back(r->error());
             } else {
                 d.errors.insert(d.errors.end(), (*r)->errors.begin(), (*r)->errors.end());
             }
         }
-        if (!d.errors.empty()) {
-            return d;
+        if (d.errors.empty()) {
+            auto c = load_config(config->document, loaded());
+            auto t = load_targets(targets->document);
+            auto k = load_keys(keys->document);
+            auto s = load_secrets(secrets->document);
+            for (auto* list : {&c.errors, &t.errors, &k.errors, &s.errors}) {
+                d.errors.insert(d.errors.end(), list->begin(), list->end());
+            }
+            d.config = std::move(c.config);
+            d.unused = std::move(c.unused);
+            d.targets = std::move(t.targets);
+            d.keys = std::move(k.keys);
+            d.secrets = std::move(s.secrets);
         }
-        auto c = load_config(config->document, env_.kind);
-        auto t = load_targets(targets->document);
-        auto k = load_keys(keys->document);
-        wipe(keys->document);
-        for (auto* list : {&c.errors, &t.errors, &k.errors}) {
-            d.errors.insert(d.errors.end(), list->begin(), list->end());
+        for (auto* r : {&keys, &secrets}) {
+            if (*r) {
+                wipe((*r)->document);
+            }
         }
-        d.config = std::move(c.config);
-        d.targets = std::move(t.targets);
-        d.keys = std::move(k.keys);
         return d;
     }
 
@@ -204,7 +230,14 @@ private:
         auto store = env_.make_store({});
         if (sub == "check") {
             expect_count(2);
-            return load_valid(*store) ? 0 : 1;
+            const auto d = load_valid(*store);
+            if (!d) {
+                return 1;
+            }
+            for (const auto& name : d->unused) {
+                *env_.out << render(env_.translator, "msg_section_unused", {name}) << '\n';
+            }
+            return 0;
         }
         if (sub == "show") {
             expect_count(2);
@@ -212,7 +245,7 @@ private:
             if (!d) {
                 return 1;
             }
-            *env_.out << format_config(d->config, env_.kind);
+            *env_.out << format_config(d->config, loaded());
             return 0;
         }
         if (sub != "set") {
@@ -235,7 +268,7 @@ private:
             key_name = args_[3];
             value = args_[4];
         }
-        const auto* section = find_section(env_.kind, section_name);
+        const auto* section = find_section(section_name);
         const KeyInfo* key = section == nullptr ? nullptr : find_key(*section, key_name);
         const auto canon = section == nullptr ? std::nullopt : canonical_arg(section->arg, section_arg);
         const bool arg_ok =
@@ -263,7 +296,7 @@ private:
         // Only the value itself is checked here; rules across keys are checked
         // by config check and on load, so the keys can be set in any order.
         bool invalid = false;
-        for (const auto& e : load_config(check, env_.kind).errors) {
+        for (const auto& e : load_config(check, all_modules()).errors) {
             if (!is_cross_key_rule(e.id)) {
                 print_error(e);
                 invalid = true;
@@ -272,7 +305,7 @@ private:
         if (invalid) {
             return 1;
         }
-        auto st = store->set_config(*section, arg_text, *key, values);
+        auto st = store->set_config(*section, arg_text, *key, key_name, values);
         return st ? 0 : fail(st.error());
     }
 
@@ -380,73 +413,58 @@ private:
 
     Expected<TargetInfo> resolve(const std::string& input) const
     {
-        if (env_.resolve_target) {
-            return env_.resolve_target(input);
-        }
-        if (iequals(input, "host")) {
-            return describe("host");
-        }
         const auto mac = parse_mac(input);
-        if (env_.list_machines) {
-            const auto colon = input.find(':');
-            std::vector<TargetInfo> found;
-            for (const auto& l : machines()) {
-                const bool prefixed = colon != std::string::npos && input.substr(0, colon) == l.platform;
+        const auto colon = input.find(':');
+        std::vector<TargetInfo> found;
+        for (const auto& l : scanned()) {
+            for (const auto& [t, state] : l.targets) {
+                const auto own = t.id.find(':');
+                const auto prefix = own == std::string::npos ? std::string() : t.id.substr(0, own);
+                const auto rest = own == std::string::npos ? t.id : t.id.substr(own + 1);
+                const bool prefixed = colon != std::string::npos && !prefix.empty() && input.substr(0, colon) == prefix;
                 const auto wanted = prefixed ? input.substr(colon + 1) : input;
-                for (const auto& [m, state] : l.machines) {
-                    const bool by_mac =
-                        !prefixed && mac && std::find(m.macs.begin(), m.macs.end(), *mac) != m.macs.end();
-                    if (m.name == wanted || iequals(m.id, wanted) || by_mac) {
-                        found.push_back(TargetInfo{l.platform + ":" + m.id, m.name, m.macs, true});
-                    }
+                const bool by_mac = !prefixed && mac && std::find(t.macs.begin(), t.macs.end(), *mac) != t.macs.end();
+                if (t.name == wanted || iequals(rest, wanted) || iequals(t.id, wanted) || by_mac) {
+                    found.push_back(TargetInfo{t.id, t.name, t.macs, true});
                 }
             }
-            if (found.size() == 1) {
-                return found.front();
+        }
+        if (found.size() == 1) {
+            return found.front();
+        }
+        if (found.size() > 1) {
+            std::vector<std::string> ids;
+            for (const auto& f : found) {
+                ids.push_back(f.id);
             }
-            if (found.size() > 1) {
-                std::vector<std::string> ids;
-                for (const auto& f : found) {
-                    ids.push_back(f.id);
-                }
-                return make_error("err_target_ambiguous", {input, join(ids, ", ")});
-            }
+            return make_error("err_target_ambiguous", {input, join(ids, ", ")});
         }
         // A MAC of no machine: a relay target (RL-5).
-        if (mac && has_relay(env_.kind)) {
-            return describe(format_mac(*mac));
+        if (mac && loaded().count("relay") != 0) {
+            const auto id = format_mac(*mac);
+            return TargetInfo{id, id, {*mac}, true};
         }
         return make_error("err_bad_target", {input});
     }
 
-    const std::vector<MachineListing>& machines() const
+    const std::vector<ModuleListing>& scanned() const
     {
-        if (!machines_) {
-            machines_ = env_.list_machines(config_);
+        if (!scanned_) {
+            scanned_ = env_.scan(config_, secrets_);
         }
-        return *machines_;
+        return *scanned_;
     }
 
     TargetInfo describe(const std::string& id) const
     {
-        if (env_.describe_target) {
-            return env_.describe_target(id);
-        }
-        if (id == "host") {
-            const auto macs = env_.host_macs();
-            return TargetInfo{id, env_.host_name(), {macs.begin(), macs.end()}, true};
-        }
-        if (env_.list_machines) {
-            for (const auto& l : machines()) {
-                for (const auto& [m, state] : l.machines) {
-                    if (l.platform + ":" + m.id == id) {
-                        return TargetInfo{id, m.name, m.macs, true};
-                    }
+        for (const auto& l : scanned()) {
+            for (const auto& [t, state] : l.targets) {
+                if (t.id == id) {
+                    return TargetInfo{id, t.name, t.macs, true};
                 }
             }
         }
-        const auto mac = parse_mac(id);
-        if (mac) {
+        if (const auto mac = parse_mac(id)) {
             return TargetInfo{id, id, {*mac}, true};
         }
         return TargetInfo{id, "-", {}, false};
@@ -461,6 +479,11 @@ private:
             return 1;
         }
         config_ = d->config;
+        secrets_ = d->secrets;
+        if (sub == "scan") {
+            expect_count(2);
+            return scan();
+        }
         if (sub == "list") {
             expect_count(2);
             for (const auto& [id, grant] : d->targets) {
@@ -526,7 +549,63 @@ private:
         return st ? 0 : fail(st.error());
     }
 
-    int machine()
+    int scan()
+    {
+        for (const auto& l : scanned()) {
+            *env_.out << l.module << '\t' << (l.error ? "unavailable\t" + render(env_.translator, *l.error) : "ok")
+                      << '\n';
+        }
+        for (const auto& l : scanned()) {
+            for (const auto& [t, state] : l.targets) {
+                std::vector<std::string> macs;
+                for (const auto& mac : t.macs) {
+                    macs.push_back(format_mac(mac));
+                }
+                *env_.out << t.id << '\t' << t.name << '\t' << (macs.empty() ? "-" : join(macs, ",")) << '\t' << state
+                          << '\n';
+            }
+        }
+        return 0;
+    }
+
+    int secret()
+    {
+        const auto& sub = arg(1);
+        auto store = env_.make_store({});
+        auto d = load_valid(*store);
+        if (!d) {
+            return 1;
+        }
+        if (sub == "list") {
+            expect_count(2);
+            for (const auto& [name, value] : d->secrets) {
+                *env_.out << name << '\n';
+            }
+            return 0;
+        }
+        const auto& name = arg(2);
+        if (!valid_secret_name(name)) {
+            return fail(make_error("err_secret_name", {name}));
+        }
+        if (sub == "set") {
+            expect_count(4);
+            std::string text = arg(3) == "-" ? env_.read_stdin() : arg(3);
+            const auto value = trim(text);
+            d->secrets[name] = Secret(std::vector<std::uint8_t>(value.begin(), value.end()));
+            secure_zero(text.data(), text.size());
+        } else if (sub == "delete") {
+            expect_count(3);
+            if (d->secrets.erase(name) == 0) {
+                return fail(make_error("err_secret_missing", {name}));
+            }
+        } else {
+            throw UsageError{};
+        }
+        auto st = store->write_secrets(d->secrets);
+        return st ? 0 : fail(st.error());
+    }
+
+    int module()
     {
         if (arg(1) != "list") {
             throw UsageError{};
@@ -537,20 +616,9 @@ private:
         if (!d) {
             return 1;
         }
-        const auto list = env_.list_machines(d->config);
-        for (const auto& l : list) {
-            *env_.out << l.platform << '\t' << (l.error ? "unavailable\t" + render(env_.translator, *l.error) : "ok")
-                      << '\n';
-        }
-        for (const auto& l : list) {
-            for (const auto& [m, state] : l.machines) {
-                std::vector<std::string> macs;
-                for (const auto& mac : m.macs) {
-                    macs.push_back(format_mac(mac));
-                }
-                *env_.out << l.platform << ':' << m.id << '\t' << m.name << '\t'
-                          << (macs.empty() ? "-" : join(macs, ",")) << '\t' << state << '\n';
-            }
+        for (const auto& m : env_.modules()) {
+            *env_.out << m.name << '\t' << m.version << '\t' << d->config.priority_of(m.name) << '\t'
+                      << (m.skipped ? "skipped\t" + render(env_.translator, *m.skipped) : "loaded") << '\n';
         }
         return 0;
     }
@@ -558,7 +626,9 @@ private:
     ServiceCliEnv& env_;
     std::vector<std::string> args_;
     ServiceConfig config_;
-    mutable std::optional<std::vector<MachineListing>> machines_;
+    SecretMap secrets_;
+    mutable std::optional<ModuleNames> loaded_;
+    mutable std::optional<std::vector<ModuleListing>> scanned_;
 };
 
 } // namespace
@@ -576,6 +646,42 @@ std::string otpauth_uri(const std::string& host, std::uint32_t keyid, const std:
         }
     }
     return "otpauth://totp/WOLng:" + label + "?secret=" + base32 + "&issuer=WOLng&algorithm=SHA1&digits=6&period=30";
+}
+
+std::vector<ModuleListing> scan_modules(const std::vector<Module*>& modules, EventLoop& loop,
+                                        const Translator* translator)
+{
+    std::vector<ModuleListing> out(modules.size());
+    std::size_t outstanding = modules.size();
+    const auto finish_one = [&outstanding, &loop] {
+        if (--outstanding == 0) {
+            loop.stop();
+        }
+    };
+    for (std::size_t i = 0; i < modules.size(); ++i) {
+        auto* module = modules[i];
+        out[i].module = module->name();
+        module->list([&, i, module](Expected<std::vector<Target>> result) {
+            if (!result) {
+                out[i].error = result.error();
+                finish_one();
+                return;
+            }
+            for (std::size_t j = 0; j < result->size(); ++j) {
+                out[i].targets.push_back({(*result)[j], std::string()});
+                ++outstanding;
+                module->state((*result)[j], [&, i, j](Expected<std::string> state) {
+                    out[i].targets[j].second = state ? *state : render(translator, state.error());
+                    finish_one();
+                });
+            }
+            finish_one();
+        });
+    }
+    if (outstanding > 0) {
+        loop.run();
+    }
+    return out;
 }
 
 int service_cli(const std::vector<std::string>& args, ServiceCliEnv& env)

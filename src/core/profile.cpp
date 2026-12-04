@@ -27,8 +27,12 @@ const std::string& Profile::command(Action action) const
 
 bool valid_profile_name(std::string_view name)
 {
-    if (name.empty() || iequals(name, "hyperv") || iequals(name, "libvirt") || iequals(name, "docker") ||
-        iequals(name, "compose")) {
+    static constexpr std::string_view reserved[] = {
+        "host",    "relay",     "hyperv",           "libvirt",        "docker",
+        "compose", "portainer", "docker-container", "docker-compose", "docker-portainer",
+        "command"};
+    if (name.empty() || std::any_of(std::begin(reserved), std::end(reserved),
+                                    [name](std::string_view r) { return iequals(name, r); })) {
         return false;
     }
     return std::all_of(name.begin(), name.end(), [](char c) {

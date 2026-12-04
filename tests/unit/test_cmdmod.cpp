@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-#include "cmdmod/command_platform.hpp"
+#include "modules/command/command_platform.hpp"
 #include "unit/fakes.hpp"
 
 #include <gtest/gtest.h>
@@ -11,7 +11,7 @@ namespace {
 
 const Mac mac1{0x02, 0, 0, 0, 0, 0x01};
 
-class FakeRunner : public ProcessRunner {
+class ScriptRunner : public ProcessRunner {
 public:
     void run(const std::vector<std::string>& argv, std::chrono::seconds timeout,
              std::function<void(ProcessResult)> done) override
@@ -50,7 +50,7 @@ ProcessResult output(std::string out, int code = 0)
 }
 
 struct Cmd : ::testing::Test {
-    FakeRunner runner;
+    ScriptRunner runner;
     CaptureSink sink;
     Logger log{sink, Level::debug};
     Profile profile = [] {
@@ -158,4 +158,18 @@ TEST_F(Cmd, State)
     p.state(vm, [&](Expected<std::string> s) { states.push_back(std::move(s)); });
     EXPECT_EQ(*states[0], "running");
     EXPECT_EQ(states[1].error().id, "err_process_exit");
+}
+
+TEST(CommandModule, Factory)
+{
+    FakeModuleHost host;
+    Profile p;
+    p.name = "vbox";
+    p.list = "list";
+    auto module = make_command_module(host, p);
+    EXPECT_EQ(module->name(), "vbox");
+    module->configure(default_config());
+    ASSERT_EQ(host.process_runner.calls.size(), 1U);
+    EXPECT_EQ(host.process_runner.calls[0], std::vector<std::string>{"list"});
+    EXPECT_EQ(host.sink.count("platform_unavailable"), 1U);
 }

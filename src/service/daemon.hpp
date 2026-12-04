@@ -4,22 +4,18 @@
 #include "service/cli.hpp"
 #include "service/receiver.hpp"
 
-#include <functional>
-#include <memory>
-
 namespace wolng {
 
-using ExtensionFactory = std::function<std::unique_ptr<ReceiverExtension>(EventLoop& loop, ProcessRunner& runner,
-                                                                          Logger& log, const Translator* translator)>;
-
-// run (foreground) or service mode of W1 - W4 with the OS platform (CLI-1, SVC-5).
-int run_daemon(ProgramKind kind, const RunOptions& options, bool service_mode, const ExtensionFactory& extension);
+// run (foreground) or service mode with the OS platform (CLI-1, SVC-5).
+int run_daemon(const RunOptions& options, bool service_mode, const ModuleSet& modules);
 
 // Command line environment backed by the OS platform.
-ServiceCliEnv platform_cli_env(ProgramKind kind, const ExtensionFactory& extension);
+ServiceCliEnv platform_cli_env(const ModuleSet& modules, const Translator* translator);
 
-// main() of a service program.
-int service_main(ProgramKind kind, int argc, char** argv, const ExtensionFactory& extension = {},
-                 const std::function<void(ServiceCliEnv&)>& customize = {});
+// Module host of the command line: console log of errors only, its own loop, no packets.
+std::unique_ptr<ModuleHost> make_cli_module_host(const Translator* translator, SecretMap secrets);
+
+// main() of wolngd.
+int service_main(int argc, char** argv, const ModuleSet& modules);
 
 } // namespace wolng

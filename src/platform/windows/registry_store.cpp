@@ -251,8 +251,8 @@ bool trusted_security(PSID owner, PACL dacl, const std::vector<std::wstring>& tr
     return true;
 }
 
-RegistryStore::RegistryStore(HKEY root, std::wstring base, ProgramKind kind, std::vector<std::wstring> trusted)
-    : root_(root), base_(std::move(base)), kind_(kind), trusted_(std::move(trusted))
+RegistryStore::RegistryStore(HKEY root, std::wstring base, std::vector<std::wstring> trusted)
+    : root_(root), base_(std::move(base)), trusted_(std::move(trusted))
 {
 }
 
@@ -266,12 +266,6 @@ RegistryStore::~RegistryStore()
     }
 }
 
-std::wstring RegistryStore::service_path() const
-{
-    const auto name = service_key_name(kind_);
-    return base_ + L"\\" + std::wstring(name.begin(), name.end());
-}
-
 std::string RegistryStore::location(const std::wstring& path) const
 {
     return (root_ == HKEY_LOCAL_MACHINE ? "HKLM\\" : "HKCU\\") + to_utf8(path);
@@ -279,7 +273,7 @@ std::string RegistryStore::location(const std::wstring& path) const
 
 std::string RegistryStore::describe() const
 {
-    return location(service_path() + L"\\Config");
+    return location(base_ + L"\\Config");
 }
 
 Status RegistryStore::check_trust()
@@ -309,7 +303,7 @@ Status RegistryStore::check_trust()
 Expected<IniParse> RegistryStore::read_config()
 {
     IniParse result;
-    const auto path = service_path() + L"\\Config";
+    const auto path = base_ + L"\\Config";
     RegKey config;
     const LSTATUS rc = open_key(root_, path, KEY_READ, config);
     if (rc != ERROR_SUCCESS) {
@@ -321,7 +315,7 @@ Expected<IniParse> RegistryStore::read_config()
     for (const auto& sub : subkeys(config.get())) {
         const auto sub_name = to_utf8(sub);
         const SectionInfo* info = nullptr;
-        for (const auto& s : config_schema(kind_)) {
+        for (const auto& s : config_schema()) {
             if (iequals(s.registry_name, sub_name)) {
                 info = &s;
             }
@@ -351,10 +345,10 @@ Expected<IniParse> RegistryStore::read_config()
 }
 
 Status RegistryStore::set_config(const SectionInfo& section, const std::string& arg, const KeyInfo& key,
-                                 const std::vector<std::string>& values)
+                                 const std::string& key_name, const std::vector<std::string>& values)
 {
     std::wstring path =
-        service_path() + L"\\Config\\" + std::wstring(section.registry_name.begin(), section.registry_name.end());
+        base_ + L"\\Config\\" + std::wstring(section.registry_name.begin(), section.registry_name.end());
     if (!arg.empty()) {
         const auto mac = parse_mac(arg);
         path += L"\\" + to_wide(mac ? format_mac_dashes(*mac) : arg);
@@ -364,7 +358,7 @@ Status RegistryStore::set_config(const SectionInfo& section, const std::string& 
     if (rc != ERROR_SUCCESS) {
         return reg_error("RegCreateKeyEx", location(path), rc);
     }
-    const auto name = to_wide(std::string(key.name));
+    const auto name = to_wide(key_name);
     if (values.empty()) {
         rc = win_api().RegDeleteValueW(k.get(), name.c_str());
         rc = rc == ERROR_FILE_NOT_FOUND ? ERROR_SUCCESS : rc;
@@ -383,7 +377,7 @@ Status RegistryStore::set_config(const SectionInfo& section, const std::string& 
 Expected<IniParse> RegistryStore::read_targets()
 {
     IniParse result;
-    const auto path = service_path() + L"\\Targets";
+    const auto path = base_ + L"\\Targets";
     RegKey targets;
     const LSTATUS rc = open_key(root_, path, KEY_READ, targets);
     if (rc != ERROR_SUCCESS) {
@@ -416,7 +410,7 @@ Expected<IniParse> RegistryStore::read_targets()
 
 Status RegistryStore::write_targets(const TargetMap& targets)
 {
-    const auto path = service_path() + L"\\Targets";
+    const auto path = base_ + L"\\Targets";
     RegKey parent;
     LSTATUS rc = create_key(root_, path, parent);
     if (rc == ERROR_SUCCESS) {
@@ -509,6 +503,73 @@ Status RegistryStore::write_keys(const KeyMap& keys)
         if (rc == ERROR_SUCCESS) {
             rc = set_strings(key.get(), L"Comment", {it->second.comment}, REG_SZ);
         }
+    }
+    return rc == ERROR_SUCCESS ? ok_status() : Status(reg_error("RegSetValueEx", location(path), rc));
+}
+
+Expected<IniParse> RegistryStore::read_secrets()
+{
+    IniParse result;
+    const auto path = base_ + L"\\Secrets";
+    RegKey secrets;
+    const LSTATUS rc = open_key(root_, path, KEY_READ, secrets);
+    if (rc != ERROR_SUCCESS) {
+        return reg_error("RegOpenKeyEx", location(path), rc);
+    }
+    if (!secrets) {
+        return result;
+    }
+    for (const auto& name : subkeys(secrets.get())) {
+        RegKey key;
+        open_key(secrets.get(), name, KEY_READ, key);
+        auto& section = result.document.add_section("secret", to_utf8(name));
+        section.location = location(path + L"\\" + name);
+        for (auto& v : values(key.get())) {
+            const auto where = section.location + "\\" + to_utf8(v.name);
+            if (v.name != L"Value" || v.type != REG_BINARY) {
+                result.errors.push_back(make_error("err_registry_type", {where}));
+                continue;
+            }
+            DATA_BLOB in{static_cast<DWORD>(v.data.size()), v.data.data()};
+            DATA_BLOB out{};
+            if (!win_api().CryptUnprotectData(&in, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN,
+                                              &out)) {
+                result.errors.push_back(make_error("err_registry_decrypt", {where}));
+                continue;
+            }
+            section.entries.push_back(
+                {"value", std::string(reinterpret_cast<const char*>(out.pbData), out.cbData), where});
+            secure_zero(out.pbData, out.cbData);
+            LocalFree(out.pbData);
+        }
+    }
+    return result;
+}
+
+Status RegistryStore::write_secrets(const SecretMap& secrets)
+{
+    const auto path = base_ + L"\\Secrets";
+    RegKey parent;
+    LSTATUS rc = create_key(root_, path, parent);
+    if (rc == ERROR_SUCCESS) {
+        rc = win_api().RegDeleteTreeW(parent.get(), nullptr);
+    }
+    for (auto it = secrets.begin(); rc == ERROR_SUCCESS && it != secrets.end(); ++it) {
+        RegKey key;
+        rc = create_key(parent.get(), to_wide(it->first), key);
+        if (rc != ERROR_SUCCESS) {
+            break;
+        }
+        const auto bytes = it->second.bytes();
+        DATA_BLOB in{static_cast<DWORD>(bytes.size()), const_cast<BYTE*>(bytes.data())};
+        DATA_BLOB out{};
+        if (!win_api().CryptProtectData(&in, L"WOLng", nullptr, nullptr, nullptr,
+                                        CRYPTPROTECT_LOCAL_MACHINE | CRYPTPROTECT_UI_FORBIDDEN, &out)) {
+            rc = static_cast<LSTATUS>(GetLastError());
+            break;
+        }
+        rc = win_api().RegSetValueExW(key.get(), L"Value", 0, REG_BINARY, out.pbData, out.cbData);
+        LocalFree(out.pbData);
     }
     return rc == ERROR_SUCCESS ? ok_status() : Status(reg_error("RegSetValueEx", location(path), rc));
 }

@@ -62,4 +62,18 @@ IniDocument targets_document(const TargetMap& targets);
 // Targets that name the key id (KEY-4).
 std::vector<std::string> targets_using(const TargetMap& targets, std::uint32_t keyid);
 
+// Secrets of the modules (KEY-6): name -> value bytes.
+using SecretMap = std::map<std::string, Secret, std::less<>>;
+
+struct SecretsLoad {
+    SecretMap secrets;
+    std::vector<Error> errors;
+};
+
+// Letters, digits, '-', '_', '.'.
+bool valid_secret_name(std::string_view name);
+// [secret <name>] value = <text>.
+SecretsLoad load_secrets(const IniDocument& document);
+IniDocument secrets_document(const SecretMap& secrets);
+
 } // namespace wolng

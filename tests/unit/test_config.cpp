@@ -7,11 +7,11 @@ using namespace wolng;
 
 namespace {
 
-ConfigLoad load(const std::string& text, ProgramKind kind = ProgramKind::relay)
+ConfigLoad load(const std::string& text, const ModuleNames& loaded = all_modules())
 {
     const auto parsed = parse_ini(text, "c");
     EXPECT_TRUE(parsed.errors.empty());
-    return load_config(parsed.document, kind);
+    return load_config(parsed.document, loaded);
 }
 
 std::vector<std::string> ids(const ConfigLoad& r)
@@ -22,6 +22,12 @@ std::vector<std::string> ids(const ConfigLoad& r)
     }
     return out;
 }
+
+#if defined(_WIN32)
+const std::string run_as_line;
+#else
+const std::string run_as_line = "run_as = alice\n";
+#endif
 
 } // namespace
 
@@ -90,11 +96,11 @@ TEST(Config, AllKeys)
     EXPECT_EQ(m->strip_password, false);
     EXPECT_EQ(c.find_mac(*parse_mac("02:00:00:00:00:09")), nullptr);
 
-    const auto text = format_config(c, ProgramKind::relay);
+    const auto text = format_config(c, all_modules());
     const auto again = load(text);
     ASSERT_TRUE(again.errors.empty());
-    EXPECT_EQ(format_config(again.config, ProgramKind::relay), text);
-    EXPECT_TRUE(changed_sections(c, again.config, ProgramKind::relay).empty());
+    EXPECT_EQ(format_config(again.config, all_modules()), text);
+    EXPECT_TRUE(changed_sections(c, again.config, all_modules()).empty());
 }
 
 TEST(Config, Errors)
@@ -120,58 +126,94 @@ TEST(Config, ProtectIncludeNeedsList)
     EXPECT_TRUE(load("[relay]\nprotect_mode = off\n").errors.empty());
 }
 
-TEST(Config, SchemaPerProgram)
+TEST(Config, ModulesNotLoaded)
 {
-    EXPECT_EQ(ids(load("[relay]\n", ProgramKind::hostd)), (std::vector<std::string>{"err_cfg_unknown_section"}));
-    EXPECT_EQ(ids(load("[host]\nenabled = no\n", ProgramKind::hostd)),
-              (std::vector<std::string>{"err_cfg_unknown_key"}));
-    EXPECT_EQ(ids(load("[mac 02:00:00:00:00:01]\nforward = 1.2.3.4:9\n", ProgramKind::hostd)),
-              (std::vector<std::string>{"err_cfg_unknown_key"}));
-    EXPECT_TRUE(load("[host]\nenabled = no\n", ProgramKind::vmd).errors.empty());
-    for (auto kind : {ProgramKind::hyperv, ProgramKind::vmd}) {
-        EXPECT_TRUE(has_relay(kind));
-        const auto relay = load(
-            "[relay]\nforward = 10.0.0.255:9\n[mac 02:00:00:00:00:01]\nforward = 1.2.3.4:9\nstrip_password = yes\n",
-            kind);
-        EXPECT_TRUE(relay.errors.empty());
-        const auto text = format_config(relay.config, kind);
-        EXPECT_NE(text.find("[relay]\nforward = 10.0.0.255:9\n"), std::string::npos) << text;
-        EXPECT_NE(text.find("forward = 1.2.3.4:9\nstrip_password = yes\n"), std::string::npos) << text;
-    }
-    EXPECT_TRUE(has_relay(ProgramKind::relay));
-    EXPECT_FALSE(has_relay(ProgramKind::hostd));
+    const ModuleNames host_only{"host"};
+    const auto r =
+        load("[relay]\nforward = 1.2.3.4:9\n[mac 02:00:00:00:00:01]\nforward = 1.2.3.4:9\nshutdown_delay = 3\n"
+             "[profile x]\nlist = l\n[docker]\nsocket = /s\n[priority]\nrelay = 4\nhost = 7\n",
+             host_only);
+    ASSERT_TRUE(r.errors.empty()) << ids(r).front();
+    EXPECT_EQ(r.unused, (std::vector<std::string>{"relay", "mac 02:00:00:00:00:01 forward", "profile x", "docker",
+                                                  "priority relay"}));
+    EXPECT_EQ(r.config.priority, (std::map<std::string, std::uint32_t>{{"host", 7}}));
+    EXPECT_EQ(r.config.find_mac(*parse_mac("02:00:00:00:00:01"))->shutdown_delay, 3U);
 
-    const auto hostd = format_config(default_config(), ProgramKind::hostd);
-    EXPECT_EQ(hostd.find("enabled"), std::string::npos);
-    EXPECT_EQ(hostd.find("[relay]"), std::string::npos);
-    EXPECT_NE(format_config(default_config(), ProgramKind::hyperv).find("enabled = yes"), std::string::npos);
+    const auto text = format_config(default_config(), host_only);
+    EXPECT_NE(text.find("[priority]\nhost = 100\n"), std::string::npos) << text;
+    EXPECT_EQ(text.find("[relay]"), std::string::npos);
+    EXPECT_EQ(text.find("[docker]"), std::string::npos);
+    EXPECT_EQ(text.find("[hyperv]"), std::string::npos);
+    EXPECT_EQ(text.find("[libvirt]"), std::string::npos);
+    EXPECT_EQ(text.find("[compose]"), std::string::npos);
+
+    // docker-compose alone: [docker] without enabled, [compose] enabled.
+    const auto compose = load("[docker]\nenabled = no\n[compose]\nenabled = no\n", ModuleNames{"docker-compose"});
+    EXPECT_EQ(compose.unused, (std::vector<std::string>{"docker enabled"}));
+    EXPECT_EQ(compose.config.compose_enabled, std::optional<bool>(false));
+    const auto ctext = format_config(compose.config, ModuleNames{"docker-compose"});
+    EXPECT_NE(ctext.find("[docker]\nsocket = "), std::string::npos) << ctext;
+    EXPECT_NE(ctext.find("[compose]\nenabled = no\n"), std::string::npos) << ctext;
 }
 
-TEST(Config, Names)
+TEST(Config, Priorities)
 {
-    EXPECT_EQ(program_name(ProgramKind::hyperv), "wolng-vmd");
-    EXPECT_EQ(program_name(ProgramKind::vmd), "wolng-vmd");
-    EXPECT_EQ(program_name(ProgramKind::relay), "wolng-relay");
-    EXPECT_EQ(program_name(ProgramKind::hostd), "wolng-hostd");
-    EXPECT_EQ(service_key_name(ProgramKind::hyperv), "VM");
-    EXPECT_EQ(service_key_name(ProgramKind::vmd), "VM");
-    EXPECT_EQ(service_key_name(ProgramKind::relay), "Relay");
-    EXPECT_EQ(service_key_name(ProgramKind::hostd), "Host");
+    ServiceConfig c = default_config();
+    Profile p;
+    p.name = "vbox";
+    p.list = "l";
+    c.profiles.push_back(p);
+    for (const auto& [name, priority] : std::vector<std::pair<std::string, std::uint32_t>>{{"host", 100},
+                                                                                           {"hyperv", 80},
+                                                                                           {"libvirt", 80},
+                                                                                           {"docker-compose", 60},
+                                                                                           {"docker-container", 50},
+                                                                                           {"command", 40},
+                                                                                           {"relay", 0}}) {
+        EXPECT_EQ(default_priority(name), priority) << name;
+        EXPECT_EQ(c.priority_of(name), priority) << name;
+    }
+    EXPECT_EQ(c.profile_priority("vbox"), 40U);
+    c.priority["command"] = 30;
+    EXPECT_EQ(c.profile_priority("vbox"), 30U);
+    c.priority["vbox"] = 90;
+    EXPECT_EQ(c.profile_priority("vbox"), 90U);
+
+    const auto r = load("[profile vbox]\nlist = l\n[priority]\nvbox = 5\nrelay = 1000\n");
+    ASSERT_TRUE(r.errors.empty());
+    EXPECT_EQ(r.config.profile_priority("vbox"), 5U);
+    const auto text = format_config(r.config, all_modules());
+    EXPECT_NE(text.find("[priority]\nhost = 100\ncommand = 40\nrelay = 1000\nhyperv = 80\nlibvirt = 80\n"
+                        "docker-container = 50\ndocker-compose = 60\nvbox = 5\n"),
+              std::string::npos)
+        << text;
+    EXPECT_EQ(ids(load("[priority]\nnobody = 1\nrelay = 1001\n")),
+              (std::vector<std::string>{"err_cfg_out_of_range", "err_cfg_priority_unknown"}));
+    EXPECT_EQ(all_modules().size(), release_modules().size());
 }
 
 TEST(Config, Lookup)
 {
-    const auto* general = find_section(ProgramKind::relay, "general");
+    const auto* general = find_section("general");
     ASSERT_NE(general, nullptr);
     EXPECT_EQ(general->registry_name, "General");
     EXPECT_NE(find_key(*general, "listen"), nullptr);
     EXPECT_EQ(find_key(*general, "nope"), nullptr);
-    EXPECT_EQ(find_section(ProgramKind::relay, "nope"), nullptr);
+    EXPECT_EQ(find_section("nope"), nullptr);
     EXPECT_EQ(canonical_arg(ArgKind::mac, "aabbccddeeff"), "AA:BB:CC:DD:EE:FF");
     EXPECT_FALSE(canonical_arg(ArgKind::mac, "x"));
     EXPECT_EQ(canonical_arg(ArgKind::name, "vbox"), "vbox");
     EXPECT_FALSE(canonical_arg(ArgKind::name, "libvirt"));
     EXPECT_FALSE(canonical_arg(ArgKind::name, ""));
+    const auto* priority = find_section("priority");
+    EXPECT_EQ(find_key(*priority, "anything"), &priority->keys.front());
+    EXPECT_EQ(find_key(*priority, ""), nullptr);
+    const auto* mac = find_section("mac");
+    EXPECT_TRUE(is_loaded(*mac, ModuleNames{}));
+    EXPECT_FALSE(is_loaded(*mac, *find_key(*mac, "forward"), ModuleNames{}));
+    EXPECT_TRUE(is_loaded(*mac, *find_key(*mac, "forward"), ModuleNames{"relay"}));
+    EXPECT_TRUE(is_loaded(*mac, *find_key(*mac, "shutdown_delay"), ModuleNames{}));
+    EXPECT_FALSE(is_loaded(*find_section("docker"), ModuleNames{"host"}));
 }
 
 TEST(Config, ChangedSections)
@@ -182,21 +224,19 @@ TEST(Config, ChangedSections)
     MacSettings m;
     m.mac = *parse_mac("02:00:00:00:00:01");
     b.macs.push_back(m);
-    EXPECT_EQ(changed_sections(a, b, ProgramKind::hostd),
-              (std::vector<std::string>{"general", "mac 02:00:00:00:00:01"}));
-    EXPECT_EQ(changed_sections(b, a, ProgramKind::hostd),
-              (std::vector<std::string>{"general", "mac 02:00:00:00:00:01"}));
+    EXPECT_EQ(changed_sections(a, b, all_modules()), (std::vector<std::string>{"general", "mac 02:00:00:00:00:01"}));
+    EXPECT_EQ(changed_sections(b, a, all_modules()), (std::vector<std::string>{"general", "mac 02:00:00:00:00:01"}));
 }
 
 TEST(Config, MachineSections)
 {
-    const auto r = load("[machines]\ncache_ttl = 5\nshutdown_delay = 1\nrestart_delay = 2\n"
-                        "[libvirt]\nenabled = yes\nuri = test:///default\ntimeout = 7\n"
-                        "[docker]\nenabled = no\nsocket = /run/d.sock\ntimeout = 9\n"
-                        "[profile vbox]\nlist = /opt/list \"a b\"\nstatus = st {id}\nstart = go {id}\n"
-                        "shutdown = a\nshutdown_now = b\nstop = c\nreset = d\nrestart = e\n"
-                        "running_states = on\nrunning_states = busy\ntimeout = 3\nrun_as = alice\n",
-                        ProgramKind::vmd);
+    const auto r = load(std::string("[machines]\ncache_ttl = 5\nshutdown_delay = 1\nrestart_delay = 2\n"
+                                    "[libvirt]\nenabled = yes\nuri = test:///default\ntimeout = 7\n"
+                                    "[docker]\nenabled = no\nsocket = /run/d.sock\ntimeout = 9\n"
+                                    "[profile vbox]\nlist = /opt/list \"a b\"\nstatus = st {id}\nstart = go {id}\n"
+                                    "shutdown = a\nshutdown_now = b\nstop = c\nreset = d\nrestart = e\n"
+                                    "running_states = on\nrunning_states = busy\ntimeout = 3\n") +
+                        run_as_line);
     ASSERT_TRUE(r.errors.empty()) << ids(r).front();
     const auto& c = r.config;
     EXPECT_EQ(c.cache_ttl, 5U);
@@ -220,41 +260,42 @@ TEST(Config, MachineSections)
     EXPECT_EQ(p.command(Action::restart), "e");
     EXPECT_EQ(p.running_states, (std::vector<std::string>{"on", "busy"}));
     EXPECT_EQ(p.timeout, 3U);
-    EXPECT_EQ(p.run_as, "alice");
+    EXPECT_EQ(p.run_as, run_as_line.empty() ? "" : "alice");
 
-    const auto text = format_config(c, ProgramKind::vmd);
+    const auto text = format_config(c, all_modules());
     EXPECT_NE(text.find("[libvirt]\nenabled = yes\nuri = test:///default\ntimeout = 7\n"), std::string::npos) << text;
     EXPECT_NE(text.find("[docker]\nenabled = no\nsocket = /run/d.sock\ntimeout = 9\n"), std::string::npos);
     EXPECT_NE(text.find("[profile vbox]\nlist = /opt/list \"a b\"\nstatus = st {id}\n"), std::string::npos);
-    EXPECT_NE(text.find("running_states = busy\ntimeout = 3\nrun_as = alice\n"), std::string::npos);
-    EXPECT_EQ(load(text, ProgramKind::vmd).config.profiles, c.profiles);
+    EXPECT_NE(text.find("running_states = busy\ntimeout = 3\n" + run_as_line), std::string::npos);
+    EXPECT_EQ(load(text).config.profiles, c.profiles);
 
-    const auto hyperv = load("[hyperv]\nenabled = no\ntimeout = 30\n[profile x]\nlist = l\n", ProgramKind::hyperv);
+    const auto hyperv = load("[hyperv]\nenabled = no\ntimeout = 30\n[profile x]\nlist = l\n");
     ASSERT_TRUE(hyperv.errors.empty());
     EXPECT_EQ(hyperv.config.hyperv_enabled, std::optional<bool>(false));
     EXPECT_EQ(hyperv.config.hyperv_timeout, 30U);
-    EXPECT_NE(format_config(hyperv.config, ProgramKind::hyperv).find("[hyperv]\nenabled = no\ntimeout = 30\n"),
+    EXPECT_NE(format_config(hyperv.config, all_modules()).find("[hyperv]\nenabled = no\ntimeout = 30\n"),
               std::string::npos);
-    EXPECT_NE(format_config(default_config(), ProgramKind::hyperv).find("socket = " + default_docker_socket()),
+    EXPECT_NE(format_config(default_config(), all_modules()).find("socket = " + default_docker_socket()),
               std::string::npos);
     EXPECT_FALSE(default_config().hyperv_enabled.has_value());
 }
 
 TEST(Config, MachineErrors)
 {
-    EXPECT_EQ(ids(load("[profile x]\nstart = a\n", ProgramKind::vmd)),
-              (std::vector<std::string>{"err_cfg_profile_incomplete"}));
-    EXPECT_EQ(ids(load("[profile docker]\nlist = a\n", ProgramKind::vmd)),
-              (std::vector<std::string>{"err_cfg_bad_arg"}));
-    EXPECT_EQ(ids(load("[profile a/b]\nlist = a\n", ProgramKind::vmd)), (std::vector<std::string>{"err_cfg_bad_arg"}));
-    EXPECT_EQ(ids(load("[profile x]\nlist = \"open\n", ProgramKind::vmd)),
+    EXPECT_EQ(ids(load("[profile x]\nstart = a\n")), (std::vector<std::string>{"err_cfg_profile_incomplete"}));
+    EXPECT_EQ(ids(load("[profile docker]\nlist = a\n")), (std::vector<std::string>{"err_cfg_bad_arg"}));
+    EXPECT_EQ(ids(load("[profile a/b]\nlist = a\n")), (std::vector<std::string>{"err_cfg_bad_arg"}));
+    EXPECT_EQ(ids(load("[profile x]\nlist = \"open\n")),
               (std::vector<std::string>{"err_cfg_bad_value", "err_cfg_profile_incomplete"}));
-    EXPECT_EQ(ids(load("[profile x]\nlist = a\nrun_as = b\n", ProgramKind::hyperv)),
-              (std::vector<std::string>{"err_cfg_unknown_key"}));
-    EXPECT_EQ(ids(load("[libvirt]\n", ProgramKind::hyperv)), (std::vector<std::string>{"err_cfg_unknown_section"}));
-    EXPECT_EQ(ids(load("[hyperv]\n", ProgramKind::vmd)), (std::vector<std::string>{"err_cfg_unknown_section"}));
-    EXPECT_EQ(ids(load("[docker]\n", ProgramKind::relay)), (std::vector<std::string>{"err_cfg_unknown_section"}));
-    EXPECT_EQ(ids(load("[libvirt]\nuri =\n", ProgramKind::vmd)), (std::vector<std::string>{"err_cfg_bad_value"}));
+#if defined(_WIN32)
+    EXPECT_EQ(ids(load("[profile x]\nlist = a\nrun_as = b\n")), (std::vector<std::string>{"err_cfg_unknown_key"}));
+#endif
+    for (const auto* name : {"command", "relay", "docker-compose", "portainer", "compose"}) {
+        EXPECT_EQ(ids(load(std::string("[profile ") + name + "]\nlist = a\n")),
+                  (std::vector<std::string>{"err_cfg_bad_arg"}))
+            << name;
+    }
+    EXPECT_EQ(ids(load("[libvirt]\nuri =\n")), (std::vector<std::string>{"err_cfg_bad_value"}));
     EXPECT_TRUE(is_cross_key_rule("err_cfg_protect_empty"));
     EXPECT_TRUE(is_cross_key_rule("err_cfg_profile_incomplete"));
     EXPECT_FALSE(is_cross_key_rule("err_cfg_bad_value"));

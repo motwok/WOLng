@@ -7,6 +7,7 @@
 #include "core/packet.hpp"
 #include "platform/crypto.hpp"
 #include "platform/platform.hpp"
+#include "sdk/module.hpp"
 
 #include <algorithm>
 #include <map>
@@ -139,13 +140,13 @@ public:
         return ok_status();
     }
     Expected<IniParse> read_config() override { return read(config, "conf"); }
-    Status set_config(const SectionInfo& section, const std::string& arg, const KeyInfo& key,
+    Status set_config(const SectionInfo& section, const std::string& arg, const KeyInfo&, const std::string& name,
                       const std::vector<std::string>& values) override
     {
         if (fail_write) {
             return make_error("err_file", {"write", "conf", "x"});
         }
-        config = ini_set(config, section.name, arg, key.name, values,
+        config = ini_set(config, section.name, arg, name, values,
                          [](std::string_view a, std::string_view b) { return a == b; });
         return ok_status();
     }
@@ -165,6 +166,15 @@ public:
             return make_error("err_file", {"write", "keys", "x"});
         }
         keys = write_ini(keys_document(k));
+        return ok_status();
+    }
+    Expected<IniParse> read_secrets() override { return read(secrets, "secrets"); }
+    Status write_secrets(const SecretMap& s) override
+    {
+        if (fail_write) {
+            return make_error("err_file", {"write", "secrets", "x"});
+        }
+        secrets = write_ini(secrets_document(s));
         return ok_status();
     }
     Status watch(EventLoop&, std::function<void()> fn) override
@@ -187,6 +197,7 @@ public:
     std::string config;
     std::string targets;
     std::string keys;
+    std::string secrets;
     bool untrusted = false;
     bool fail_read = false;
     bool fail_write = false;
@@ -218,6 +229,82 @@ public:
     int cancels = 0;
     Status schedule_result = ok_status();
     Expected<bool> cancel_result = true;
+};
+
+class FakeRunner : public ProcessRunner {
+public:
+    void run(const std::vector<std::string>& argv, std::chrono::seconds,
+             std::function<void(ProcessResult)> done) override
+    {
+        calls.push_back(argv);
+        done(result);
+    }
+    void run_as(const std::string&, const std::vector<std::string>& argv, std::chrono::seconds,
+                std::function<void(ProcessResult)> done) override
+    {
+        run(argv, std::chrono::seconds(0), std::move(done));
+    }
+    std::vector<std::vector<std::string>> calls;
+    ProcessResult result;
+};
+
+class InlineWorker : public Worker {
+public:
+    void start(std::function<void()> job) override
+    {
+        if (hold) {
+            held.push_back(std::move(job));
+        } else {
+            job();
+        }
+    }
+    bool hold = false;
+    std::vector<std::function<void()>> held;
+};
+
+// ModuleHost for module tests; check() accepts with the configured action.
+class FakeModuleHost : public ModuleHost {
+public:
+    Logger& log() override { return logger; }
+    EventLoop& loop() override { return event_loop; }
+    const Clock& clock() override { return fake_clock; }
+    const Translator* translator() override { return nullptr; }
+    ProcessRunner& runner() override { return process_runner; }
+    Worker& worker() override { return inline_worker; }
+    std::optional<Secret> secret(std::string_view name) override
+    {
+        const auto it = secrets.find(name);
+        return it == secrets.end() ? std::nullopt : std::optional<Secret>(it->second);
+    }
+    std::optional<VerifyResult> check(const Datagram&, const Packet&, const std::string& id, Event& e) override
+    {
+        e.add("target", id);
+        checked.push_back(id);
+        if (reject) {
+            return std::nullopt;
+        }
+        VerifyResult r;
+        r.kind = VerifyResult::Kind::accepted;
+        r.action = action;
+        r.with_totp = with_totp;
+        return r;
+    }
+    const std::vector<NetInterface>& interfaces() const override { return nics; }
+    void changed() override { ++changes; }
+
+    FakeClock fake_clock;
+    FakeLoop event_loop;
+    CaptureSink sink;
+    Logger logger{sink, Level::debug};
+    FakeRunner process_runner;
+    InlineWorker inline_worker;
+    SecretMap secrets;
+    std::vector<NetInterface> nics;
+    std::vector<std::string> checked;
+    bool reject = false;
+    Action action = Action::start;
+    bool with_totp = true;
+    int changes = 0;
 };
 
 inline const char* test_key_b32 = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
