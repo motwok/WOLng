@@ -34,6 +34,7 @@ TEST(Log, DiscardLevel)
 {
     EXPECT_EQ(discard_level("unknown_target"), Level::debug);
     EXPECT_EQ(discard_level("duplicate"), Level::debug);
+    EXPECT_EQ(discard_level("replayed"), Level::debug);
     EXPECT_EQ(discard_level("action_not_supported"), Level::warn);
     EXPECT_EQ(discard_level("code_invalid"), Level::info);
 }

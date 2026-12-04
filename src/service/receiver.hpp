@@ -5,6 +5,7 @@
 #include "core/keys.hpp"
 #include "core/packet.hpp"
 #include "core/rate_limit.hpp"
+#include "core/replay.hpp"
 #include "core/verify.hpp"
 #include "platform/platform.hpp"
 
@@ -55,6 +56,8 @@ struct ReceiverDeps {
     const Translator* translator = nullptr;
     std::function<std::unique_ptr<UdpListener>(std::function<void(const Datagram&)>)> make_listener;
     ReceiverExtension* extension = nullptr;
+    // Replaces (2w+1)*30 s after the start (CHK-8.3); tests only.
+    std::optional<std::chrono::seconds> startup_window;
 };
 
 // Common service core of W1 - W4: sockets, packet checks, host function, reload (spec 5, 9, 10, 11).
@@ -111,6 +114,7 @@ private:
     std::set<std::pair<std::uint16_t, Family>> failed_;
     KeyedBuckets failures_;
     std::optional<TokenBucket> global_failures_;
+    ReplayGuard replay_;
     std::optional<EventLoop::TimerId> reload_timer_;
     bool running_ = false;
 };

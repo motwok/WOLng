@@ -60,6 +60,11 @@ int run_daemon(ProgramKind kind, const RunOptions& options, bool service_mode, c
         deps.hmac = &system_hmac();
         deps.translator = translator.get();
         deps.extension = ext.get();
+#if defined(WOLNG_TEST_HOOKS)
+        if (const char* s = std::getenv("WOLNG_TEST_STARTUP_WINDOW_S")) {
+            deps.startup_window = std::chrono::seconds(std::atoi(s));
+        }
+#endif
         auto* loop_ptr = loop.get();
         // Stop requests may come from other threads (console, service manager): post to the loop.
         std::function<void()> on_stop = [loop_ptr] { loop_ptr->post([loop_ptr] { loop_ptr->stop(); }); };

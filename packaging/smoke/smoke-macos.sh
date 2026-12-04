@@ -28,6 +28,8 @@ wolng-relay config set relay forward 127.0.0.1:$sink
 wolng-relay config set relay protect_mode include
 wolng-relay config set relay protect 02:00:00:00:00:01
 wolng-relay config set relay strip_password yes
+# Shortest startup window (CHK-8.3): (2w+1)*30 s with w = 0.
+wolng-relay config set general totp_window 0
 wolng key set 1 "$key"
 
 log=$(mktemp)
@@ -36,14 +38,14 @@ python3 -c "
 import socket, sys
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 s.bind(('127.0.0.1', $sink))
-s.settimeout(15)
+s.settimeout(60)
 data, _ = s.recvfrom(512)
 open(sys.argv[1], 'w').write(str(len(data)))
 " "$got" &
 sinkpid=$!
 wolng-relay run -log-level debug 2>"$log" &
 relay=$!
-sleep 2
+sleep 32
 wolng 02:00:00:00:00:01 127.0.0.1:$port -keyid 1
 wait $sinkpid || true
 kill $relay
