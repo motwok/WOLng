@@ -1,13 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<!-- One WOLng service (PKG-1, SVC-1, SVC-2). Built by build-windows.ps1 with -d Program, Service, Title,
-     Description, UpgradeCode, Version, Exe and BinDir. -->
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+<!-- The WOLng service with one feature per module (PKG-1, SVC-1, SVC-2). Built by build-windows.ps1 with -d Program,
+     Service, Title, Description, UpgradeCode, Version, Exe, BinDir and LicenseRtf. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package Name="$(Title)" Manufacturer="Emmo Emminghaus" Version="$(Version)" UpgradeCode="$(UpgradeCode)"
            Scope="perMachine" Compressed="yes">
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of $(Title) is already installed." />
+    <!-- The former relay and host service MSIs (E-88); the former VM service had the UpgradeCode of this one. -->
+    <Upgrade Id="5C155CCF-D71F-4D2B-A1EB-A2F7B40F0CD9">
+      <UpgradeVersion Minimum="0.0.0" IncludeMinimum="yes" Property="FORMERRELAY" />
+    </Upgrade>
+    <Upgrade Id="E055F461-6B85-444A-8EA4-58F5092E6304">
+      <UpgradeVersion Minimum="0.0.0" IncludeMinimum="yes" Property="FORMERHOST" />
+    </Upgrade>
     <MediaTemplate EmbedCab="yes" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/motwok/WOLng" />
+
+    <!-- Preselection of the modules by the software on this computer (PKG-1). -->
+    <Property Id="HYPERVSERVICE">
+      <RegistrySearch Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\vmms" Name="ImagePath" Type="raw"
+                      Bitness="always64" />
+    </Property>
+    <Property Id="DOCKERDESKTOP">
+      <RegistrySearch Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\com.docker.service" Name="ImagePath"
+                      Type="raw" Bitness="always64" />
+    </Property>
+    <Property Id="DOCKERENGINE">
+      <RegistrySearch Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\docker" Name="ImagePath" Type="raw"
+                      Bitness="always64" />
+    </Property>
+
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="WOLng">
         <Component Id="ServiceProgram">
@@ -28,19 +51,60 @@
         <Directory Id="ModulesFolder" Name="modules" />
       </Directory>
     </StandardDirectory>
-    <!-- Configuration of all services: administrators and SYSTEM only, stays on uninstall (SEC-1). Same
-         component in every service package. -->
+    <!-- Configuration: administrators and SYSTEM only, stays on uninstall (SEC-1). -->
     <Component Id="ConfigKey" Guid="F365795D-1138-4238-808F-43A3AE895CD6" Directory="INSTALLFOLDER" Permanent="yes">
       <RegistryKey Root="HKLM" Key="SOFTWARE\WOLng" ForceCreateOnInstall="yes">
         <PermissionEx Sddl="O:BAG:SYD:P(A;CI;KA;;;BA)(A;CI;KA;;;SY)" />
       </RegistryKey>
     </Component>
-    <Feature Id="Main">
+
+    <Feature Id="Core" Title="WOLng service" Description="wolngd with the modules host and command."
+             AllowAbsent="no" Display="expand">
       <ComponentRef Id="ServiceProgram" />
       <ComponentRef Id="ConfigKey" />
-      <!-- wolng_sdk.dll, the C++ runtime and the module binaries (LOAD-1, LOAD-5). -->
+      <!-- wolng_sdk.dll and the C++ runtime (LOAD-5). -->
       <Files Directory="INSTALLFOLDER" Include="$(BinDir)\*.dll" />
-      <Files Directory="ModulesFolder" Include="$(BinDir)\modules\*.dll" />
+      <Feature Id="relay" Title="relay" Description="Forwards packets to other networks." Level="2">
+        <Component Directory="ModulesFolder">
+          <File Source="$(BinDir)\modules\wolng-relay.dll" />
+          <ServiceControl Id="StopForRelay" Name="$(Service)" Stop="both" Wait="yes" />
+        </Component>
+      </Feature>
+      <Feature Id="hyperv" Title="hyperv" Description="Starts and stops Hyper-V VMs." Level="2">
+        <Level Value="1" Condition="HYPERVSERVICE" />
+        <Component Directory="ModulesFolder">
+          <File Source="$(BinDir)\modules\wolng-hyperv.dll" />
+          <ServiceControl Id="StopForHyperv" Name="$(Service)" Stop="both" Wait="yes" />
+        </Component>
+      </Feature>
+      <Feature Id="docker_container" Title="docker-container" Description="Starts and stops Docker containers."
+               Level="2">
+        <Level Value="1" Condition="DOCKERDESKTOP OR DOCKERENGINE" />
+        <Component Directory="ModulesFolder">
+          <File Source="$(BinDir)\modules\wolng-docker-container.dll" />
+          <ServiceControl Id="StopForDockerContainer" Name="$(Service)" Stop="both" Wait="yes" />
+        </Component>
+      </Feature>
+      <Feature Id="docker_compose" Title="docker-compose" Description="Starts and stops Compose stacks." Level="2">
+        <Level Value="1" Condition="DOCKERDESKTOP OR DOCKERENGINE" />
+        <Component Directory="ModulesFolder">
+          <File Source="$(BinDir)\modules\wolng-docker-compose.dll" />
+          <ServiceControl Id="StopForDockerCompose" Name="$(Service)" Stop="both" Wait="yes" />
+        </Component>
+      </Feature>
     </Feature>
+
+    <ui:WixUI Id="WixUI_FeatureTree" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(LicenseRtf)" />
+
+    <!-- Modules are loaded at start only (LOAD-4): a changed module component stops the service, a change of the
+         features starts it again. -->
+    <SetProperty Id="RestartService" Before="RestartService" Sequence="execute"
+                 Value="&quot;[System64Folder]net.exe&quot; start $(Service)" />
+    <CustomAction Id="RestartService" DllEntry="WixQuietExec" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="RestartService" Before="InstallFinalize" Condition="Installed AND NOT REMOVE~=&quot;ALL&quot;" />
+    </InstallExecuteSequence>
   </Package>
 </Wix>

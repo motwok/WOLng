@@ -1,16 +1,26 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Release smoke test (TST-6) as root: install the packages from <dir>, check the version, let wolngd
-# forward a packet sent with wolng to a local test socket, uninstall. Usage: smoke-linux.sh <dir> <version>
+# Release smoke test (TST-6) as root: install the packages from <dir>, check the version, let wolngd with the
+# module relay forward a packet sent with wolng to a local test socket, uninstall.
+# Usage: smoke-linux.sh <dir> <version>
 set -eu
 dir=$(cd "$1" && pwd)
 version=$2
 port=47801
 sink=47802
+install() {
+    if command -v apt-get >/dev/null; then
+        apt-get install -y "$@" >/dev/null
+    else
+        dnf install -y "$@" >/dev/null
+    fi
+}
 if command -v apt-get >/dev/null; then
-    apt-get install -y "$dir"/wolng-common_*.deb "$dir"/wolng_*.deb "$dir"/wolngd_*.deb >/dev/null
+    install "$dir"/wolng-common_*.deb "$dir"/wolng_*.deb "$dir"/wolngd_*.deb
+    relay_package=$(ls "$dir"/wolng-relay_*.deb)
 else
-    dnf install -y "$dir"/wolng-common-*.rpm "$dir"/wolng-[0-9]*.rpm "$dir"/wolngd-*.rpm >/dev/null
+    install "$dir"/wolng-common-*.rpm "$dir"/wolng-[0-9]*.rpm "$dir"/wolngd-[0-9]*.rpm
+    relay_package=$(ls "$dir"/wolng-relay-*.rpm)
 fi
 test "$(wolng version)" = "wolng $version"
 test "$(wolngd version)" = "wolngd $version"
@@ -19,8 +29,16 @@ test "$(stat -c %a /etc/wolng)" = 700
 if [ -d /run/systemd/system ]; then
     systemctl start wolngd
     systemctl is-active --quiet wolngd
+    before=$(systemctl show -p MainPID --value wolngd)
+    install "$relay_package"
+    # Installing a module restarts the running service (LOAD-4).
+    test "$(systemctl show -p MainPID --value wolngd)" != "$before"
+    systemctl is-active --quiet wolngd
     systemctl stop wolngd
+else
+    install "$relay_package"
 fi
+wolngd module list | grep -qxF "$(printf 'relay\t%s\t0\tloaded' "$version")"
 
 wolngd key generate 1 >/dev/null
 key=$(wolngd key show 1)
@@ -60,9 +78,9 @@ grep -q "verified=yes" "$log"
 test "$(cat "$got")" = 102
 
 if command -v apt-get >/dev/null; then
-    apt-get purge -y wolngd wolng wolng-common >/dev/null
+    apt-get purge -y wolng-relay wolngd wolng wolng-common >/dev/null
 else
-    dnf remove -y wolngd wolng wolng-common >/dev/null
+    dnf remove -y wolng-relay wolngd wolng wolng-common >/dev/null
 fi
-test ! -e /usr/bin/wolngd && test ! -e /usr/bin/wolng
+test ! -e /usr/bin/wolngd && test ! -e /usr/bin/wolng && test ! -e /usr/lib/wolng/modules/libwolng-relay.so
 echo "smoke test ok"

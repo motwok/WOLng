@@ -3,9 +3,10 @@
 WOLng is released as packages attached to a GitHub release, with
 [Semantic Versioning](https://semver.org) (0.x before 1.0):
 
-- Windows: one MSI per program and architecture (`x64`, `arm64`) and a ZIP of the sender;
-- Linux: `.deb` and `.rpm` per program and architecture (`amd64`/`x86_64`, `arm64`/`aarch64`);
-- macOS: one `.pkg` per program, Apple Silicon (arm64) only;
+- Windows: one MSI per program and architecture (`x64`, `arm64`), the service MSI with one feature per module,
+  and a ZIP of the sender;
+- Linux: `.deb` and `.rpm` per program and per module and architecture (`amd64`/`x86_64`, `arm64`/`aarch64`);
+- macOS: one `.pkg` per program, the service package with one choice per module, Apple Silicon (arm64) only;
 - `SHA256SUMS` over all files.
 
 **Every merge into `master` that changes the product is a release**, that is changes to `src/`, `l10n/`,
