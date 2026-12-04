@@ -9,6 +9,7 @@
 #include "platform/posix/file_store.hpp"
 #include "platform/posix/host_posix.hpp"
 #include "platform/posix/loop.hpp"
+#include "platform/posix/module_loader.hpp"
 #include "platform/posix/sockaddr.hpp"
 #include "unit/fakes.hpp"
 
@@ -1131,5 +1132,64 @@ TEST_F(Posix, MacInterfacesAndBinding)
     close(fd);
 }
 #endif
+
+TEST_F(Posix, ModuleLoader)
+{
+    const std::filesystem::path module(WOLNG_TEST_MODULE);
+    const auto build = module.parent_path().string();
+    const auto suffix = module.extension().string();
+    PosixModuleLoader loader(build, geteuid(), "libwolng-", suffix);
+    EXPECT_EQ(loader.directory(), build);
+    const auto files = loader.files();
+    ASSERT_TRUE(files);
+    EXPECT_EQ(*files, (std::vector<std::string>{std::string(WOLNG_TEST_MODULE_NOENTRY), module.string()}));
+
+    const auto entry = loader.load(module.string());
+    ASSERT_TRUE(entry);
+    const auto* e = reinterpret_cast<const ModuleEntry* (*)()>(*entry)();
+    EXPECT_STREQ(e->name, "test");
+    FakeModuleHost host;
+    EXPECT_EQ(e->create(host)->name(), "test");
+    EXPECT_EQ(loader.load(WOLNG_TEST_MODULE_NOENTRY).error().id, "err_module_entry");
+    EXPECT_EQ(loader.load(build + "/none.so").error().id, "err_module_load");
+
+    EXPECT_TRUE(loader.check_trust(dir + "/none"));
+    EXPECT_TRUE(loader.check_trust(dir));
+    chmod(dir.c_str(), 0775);
+    EXPECT_EQ(loader.check_trust(dir).error().id, "err_not_trusted");
+    chmod(dir.c_str(), 0755);
+    symlink(dir.c_str(), (dir + "/link").c_str());
+    EXPECT_FALSE(loader.check_trust(dir + "/link"));
+    PosixModuleLoader missing(dir + "/none", 0, "libwolng-", suffix);
+    ASSERT_TRUE(missing.files());
+    EXPECT_TRUE(missing.files()->empty());
+
+    auto& api = posix_api();
+    api.lstat = [](const char*, struct stat* st) {
+        *st = {};
+        st->st_mode = S_IFDIR | 0755;
+        st->st_uid = 4321;
+        return 0;
+    };
+    EXPECT_EQ(PosixModuleLoader(dir, 1234, "", "").check_trust(dir).error().id, "err_not_trusted");
+    api.lstat = [](const char*, struct stat*) {
+        errno = EACCES;
+        return -1;
+    };
+    EXPECT_EQ(loader.check_trust(dir).error().id, "err_file");
+    api.opendir = [](const char*) -> DIR* {
+        errno = EACCES;
+        return nullptr;
+    };
+    EXPECT_EQ(loader.files().error().id, "err_file");
+    api.dlopen = [](const char*, int) -> void* { return nullptr; };
+    EXPECT_EQ(loader.load(module.string()).error().id, "err_module_load");
+    api = saved_posix;
+
+    setenv("WOLNG_TEST_MODULE_DIR", build.c_str(), 1);
+    EXPECT_EQ(make_module_loader()->directory(), build);
+    unsetenv("WOLNG_TEST_MODULE_DIR");
+    EXPECT_TRUE(make_module_loader()->directory().ends_with("/lib/wolng/modules"));
+}
 
 #endif

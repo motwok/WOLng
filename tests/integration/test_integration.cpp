@@ -89,6 +89,19 @@ protected:
         set_env("HOME", (dir_ / "home").string());
         unset_env("XDG_CONFIG_HOME");
 #endif
+        // The module binaries in a folder that passes LOAD-2.
+        const auto modules = dir_ / "modules";
+        std::filesystem::create_directories(modules);
+        for (const auto& file : std::filesystem::directory_iterator(WOLNG_MODULE_DIR)) {
+            std::filesystem::copy_file(file.path(), modules / file.path().filename());
+#if !defined(_WIN32)
+            std::filesystem::permissions(modules / file.path().filename(), std::filesystem::perms(0755));
+#endif
+        }
+#if !defined(_WIN32)
+        std::filesystem::permissions(modules, std::filesystem::perms(0755));
+#endif
+        set_env("WOLNG_TEST_MODULE_DIR", modules.string());
         set_env("WOLNG_TEST_ROOT", root_);
         // No startup window (CHK-8.3) unless a test sets one.
         set_env("WOLNG_TEST_STARTUP_WINDOW_S", "0");
@@ -176,6 +189,12 @@ TEST_F(Programs, VersionAndHelp)
         EXPECT_EQ(run({bin(p), "help"}).exit_code, 0);
         EXPECT_EQ(run({bin(p), "--bogus"}).exit_code, 2);
     }
+    const auto modules = run({bin("wolngd"), "module", "list"});
+    EXPECT_EQ(modules.exit_code, 0) << modules.err;
+    EXPECT_TRUE(contains(modules.out, "host\t")) << modules.out;
+    EXPECT_TRUE(contains(modules.out, "relay\t")) << modules.out;
+    EXPECT_TRUE(contains(modules.out, "docker-container\t")) << modules.out;
+    EXPECT_FALSE(contains(modules.out, "skipped")) << modules.out;
 }
 
 TEST_F(Programs, SenderToHostService)
@@ -212,6 +231,7 @@ TEST_F(Programs, SenderToHostService)
     EXPECT_EQ(r.exit_code, 0) << r.err;
     const auto& log = r.err;
     EXPECT_TRUE(contains(log, " info started ")) << log;
+    EXPECT_TRUE(contains(log, "module_loaded name=relay")) << log;
     EXPECT_TRUE(contains(log, "hook=host_shutdown delay=60")) << log;
     EXPECT_TRUE(contains(log, "pending_scheduled")) << log;
     EXPECT_TRUE(contains(log, "pending_canceled")) << log;

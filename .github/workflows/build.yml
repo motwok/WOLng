@@ -228,10 +228,11 @@ jobs:
         run: |
           call tools\win-env.cmd cmake --preset %PRESET% -DWOLNG_VERSION=%VERSION% || exit /b 1
           call tools\win-env.cmd cmake --build --preset %PRESET% || exit /b 1
-      - name: No test hooks in release programs (TST-2)
+      - name: No test hooks in release programs and libraries (TST-2)
         shell: bash
         run: |
-          programs=$(find "build/$PRESET/src" -maxdepth 1 -type f \( -name wolng -o -name 'wolng-*' -o -name 'wolng*.exe' \))
+          programs=$(find "build/$PRESET/src" -maxdepth 2 -type f \( -name wolng -o -name wolngd -o -name 'wolng*.exe' \
+            -o -name '*wolng*.dll' -o -name '*wolng*.so' -o -name '*wolng*.dylib' \))
           [ -n "$programs" ]
           ! grep -l -a 'WOLNG_TEST_' $programs || { echo "test hooks in a release program"; exit 1; }
       - name: Packages

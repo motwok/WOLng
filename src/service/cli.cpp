@@ -633,21 +633,6 @@ private:
 
 } // namespace
 
-std::string otpauth_uri(const std::string& host, std::uint32_t keyid, const std::string& base32)
-{
-    std::string label;
-    for (char c : host + "-" + std::to_string(keyid)) {
-        const bool plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' ||
-                           c == '.' || c == '_';
-        if (plain) {
-            label.push_back(c);
-        } else {
-            label += "%" + hex_byte(static_cast<std::uint8_t>(c));
-        }
-    }
-    return "otpauth://totp/WOLng:" + label + "?secret=" + base32 + "&issuer=WOLng&algorithm=SHA1&digits=6&period=30";
-}
-
 std::vector<ModuleListing> scan_modules(const std::vector<Module*>& modules, EventLoop& loop,
                                         const Translator* translator)
 {

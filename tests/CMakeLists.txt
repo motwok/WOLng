@@ -14,6 +14,7 @@ set(WOLNG_UNIT_TESTS
   unit/test_log.cpp
   unit/test_machines.cpp
   unit/test_mac.cpp
+  unit/test_module_loading.cpp
   unit/test_message.cpp
   unit/test_net.cpp
   unit/test_otp.cpp
@@ -33,7 +34,7 @@ set(WOLNG_UNIT_TESTS
   unit/test_windows.cpp)
 
 set(WOLNG_TESTED_LIBS
-    wolng_modules,wolng_mod_host,wolng_mod_relay,wolng_mod_command,wolng_mod_docker_container,wolng_mod_docker_compose,wolng_docker_common,wolng_mod_hyperv,wolng_sender,wolng_service,wolng_sdk,wolng_platform,wolng_core)
+    wolng_modules,wolng_mod_host,wolng_mod_relay,wolng_mod_command,wolng_mod_docker_container,wolng_mod_docker_compose,wolng_docker_common,wolng_mod_hyperv,wolng_sender_sdk,wolng_service)
 if(TARGET wolng_mod_libvirt)
   set(WOLNG_TESTED_LIBS wolng_mod_libvirt,${WOLNG_TESTED_LIBS})
 endif()
@@ -42,19 +43,32 @@ add_executable(wolng_tests ${WOLNG_UNIT_TESTS})
 # Whole archives: every source file is in the test binary, so unused code shows up as uncovered.
 target_link_libraries(wolng_tests PRIVATE
   "$<LINK_LIBRARY:WHOLE_ARCHIVE,${WOLNG_TESTED_LIBS}>"
-  GTest::gtest GTest::gtest_main)
+  wolng_sdk GTest::gtest GTest::gtest_main)
 if(WIN32)
   target_link_libraries(wolng_tests PRIVATE wolng_messages)
 endif()
+
+# Module binaries for the tests of the loaders (LOAD-6): one with an entry, one without.
+add_library(wolng-test MODULE module/test_module.cpp)
+target_link_libraries(wolng-test PRIVATE wolng_sdk)
+wolng_target_settings(wolng-test)
+add_library(wolng-test-noentry MODULE module/test_module.cpp)
+target_link_libraries(wolng-test-noentry PRIVATE wolng_sdk)
+target_compile_definitions(wolng-test-noentry PRIVATE WOLNG_TEST_NO_ENTRY)
+wolng_target_settings(wolng-test-noentry)
+add_dependencies(wolng_tests wolng-test wolng-test-noentry)
 target_include_directories(wolng_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_definitions(wolng_tests PRIVATE WOLNG_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/vectors"
+                                              WOLNG_TEST_MODULE="$<TARGET_FILE:wolng-test>"
+                                              WOLNG_TEST_MODULE_NOENTRY="$<TARGET_FILE:wolng-test-noentry>"
                                               WOLNG_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 wolng_target_settings(wolng_tests)
 add_test(NAME wolng_tests COMMAND wolng_tests)
 
 add_executable(wolng_integration_tests integration/test_integration.cpp)
-target_link_libraries(wolng_integration_tests PRIVATE wolng_platform GTest::gtest GTest::gtest_main)
+target_link_libraries(wolng_integration_tests PRIVATE wolng_sdk GTest::gtest GTest::gtest_main)
 target_compile_definitions(wolng_integration_tests PRIVATE WOLNG_BIN_DIR="$<TARGET_FILE_DIR:wolng>"
+                                                         WOLNG_MODULE_DIR="$<TARGET_FILE_DIR:wolng>/modules"
                                                          WOLNG_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 add_dependencies(wolng_integration_tests wolng wolngd)
 wolng_target_settings(wolng_integration_tests)

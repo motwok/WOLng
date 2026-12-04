@@ -6,7 +6,6 @@
 #include "core/keys.hpp"
 #include "core/packet.hpp"
 #include "core/text.hpp"
-#include "service/cli.hpp"
 #include "version.hpp"
 
 #include <map>

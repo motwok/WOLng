@@ -90,6 +90,10 @@ struct WinApi {
     decltype(&::CreateProcessW) CreateProcessW = &::CreateProcessW;
     decltype(&::TerminateProcess) TerminateProcess = &::TerminateProcess;
     decltype(&::GetExitCodeProcess) GetExitCodeProcess = &::GetExitCodeProcess;
+
+    decltype(&::FindFirstFileW) FindFirstFileW = &::FindFirstFileW;
+    decltype(&::LoadLibraryExW) LoadLibraryExW = &::LoadLibraryExW;
+    decltype(&::GetProcAddress) GetProcAddress = &::GetProcAddress;
 };
 
 WinApi& win_api();
