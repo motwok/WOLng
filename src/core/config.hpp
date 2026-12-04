@@ -16,10 +16,11 @@
 
 namespace wolng {
 
+// hyperv and vmd: wolng-vmd on Windows and on Linux/macOS.
 enum class ProgramKind : std::uint8_t { hyperv, vmd, relay, hostd };
 
-std::string_view program_name(ProgramKind kind);     // wolng-hyperv, ...
-std::string_view service_key_name(ProgramKind kind); // HyperV, VM, Relay, Host (registry)
+std::string_view program_name(ProgramKind kind);     // wolng-vmd, ...
+std::string_view service_key_name(ProgramKind kind); // VM, Relay, Host (registry)
 
 enum class KeyType : std::uint8_t { boolean, uinteger, level, listen, mac, forward, protect_mode, text, command };
 

@@ -1,6 +1,6 @@
 # Configuring the WOLng services
 
-This page covers `wolng-hyperv`, `wolng-vmd`, `wolng-relay` and `wolng-hostd`. The sender has its own
+This page covers `wolng-vmd`, `wolng-relay` and `wolng-hostd`. The sender has its own
 page: [Sender.md](Sender.md). Hyper-V, libvirt, Docker and your own profiles: [Platforms.md](Platforms.md).
 
 ## Where it is stored
@@ -11,7 +11,7 @@ page: [Sender.md](Sender.md). Hyper-V, libvirt, Docker and your own profiles: [P
 | Configuration | `HKLM\SOFTWARE\WOLng\<Service>\Config` | `/etc/wolng/<program>.conf` | `/Library/Application Support/WOLng/<program>.conf` |
 | Grants | `HKLM\SOFTWARE\WOLng\<Service>\Targets` | `/etc/wolng/<program>.targets` | `/Library/Application Support/WOLng/<program>.targets` |
 
-`<Service>` is `HyperV`, `Relay` or `Host`; `<program>` is `wolng-vmd`, `wolng-relay` or `wolng-hostd`.
+`<Service>` is `VM`, `Relay` or `Host`; `<program>` is `wolng-vmd`, `wolng-relay` or `wolng-hostd`.
 Without a configuration the defaults below apply.
 
 - The `.conf` file is an INI file (UTF-8): `[section]` or `[section argument]`, lines `key = value`,
@@ -46,7 +46,7 @@ All commands except `version` and `help` need administrator rights.
 | `target grant <target> <key-id>…`, `target revoke <target> <key-id>…` | allow or remove keys for a target |
 | `target start-without-totp <target> yes\|no` | allow start packets without a password for a target |
 | `target remove <target>`, `target list` | |
-| `machine list` | `wolng-hyperv` and `wolng-vmd`: every machine of every platform with ID, name, MACs and state |
+| `machine list` | `wolng-vmd`: every machine of every platform with ID, name, MACs and state |
 | `version`, `help` | |
 
 `config set` writes one value; for a list give all values separated by commas, for a section with an
@@ -64,7 +64,7 @@ key IDs may send to it.
 
 | Service | Targets |
 |---|---|
-| `wolng-hyperv`, `wolng-vmd` | `host` and every machine: `<platform>:<id>`, for example `hyperv:4C4C4544-…`, `libvirt:0f1e…`, `docker:web`, `compose:nextcloud`, `vbox:<uuid>` |
+| `wolng-vmd` | `host` and every machine: `<platform>:<id>`, for example `hyperv:4C4C4544-…`, `libvirt:0f1e…`, `docker:web`, `compose:nextcloud`, `vbox:<uuid>` |
 | `wolng-relay` | `host` and every protected MAC (see [Relay](#relay)) |
 | `wolng-hostd` | `host` |
 
@@ -127,7 +127,7 @@ the relay `forward` and `strip_password`.
 
 ### machines
 
-`wolng-hyperv` and `wolng-vmd` only.
+`wolng-vmd` only.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -137,7 +137,7 @@ the relay `forward` and `strip_password`.
 
 ### hyperv, libvirt, docker
 
-`[hyperv]` in `wolng-hyperv`, `[libvirt]` in `wolng-vmd`, `[docker]` in both. See
+`[hyperv]` on Windows, `[libvirt]` on Linux, `[docker]` everywhere. See
 [Platforms.md](Platforms.md).
 
 | Key | Default | Meaning |
