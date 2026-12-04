@@ -1137,11 +1137,7 @@ TEST_F(Posix, ModuleLoader)
 {
     const std::filesystem::path module(WOLNG_TEST_MODULE);
     const auto build = module.parent_path().string();
-#if defined(__APPLE__)
-    const std::string suffix = ".dylib";
-#else
-    const std::string suffix = ".so";
-#endif
+    const auto suffix = module.extension().string();
     PosixModuleLoader loader(build, geteuid(), "libwolng-", suffix);
     EXPECT_EQ(loader.directory(), build);
     const auto files = loader.files();
