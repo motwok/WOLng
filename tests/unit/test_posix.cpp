@@ -140,15 +140,23 @@ TEST_F(Posix, LoopProcessDirectoryAndSignals)
 {
     auto loop = make_event_loop();
     int events = 0;
+    // The child waits for the pipe to close, so it still runs when the watch starts.
+    int gate[2];
+    ASSERT_EQ(pipe(gate), 0);
     const pid_t child = fork();
     if (child == 0) {
+        close(gate[1]);
+        char c;
+        (void)!read(gate[0], &c, 1);
         _exit(0);
     }
+    close(gate[0]);
     ASSERT_TRUE(posix(*loop).watch_exit(child, [&] {
         waitpid(child, nullptr, 0);
         ++events;
         write_text(dir + "/file", "x");
     }));
+    close(gate[1]);
     ASSERT_TRUE(posix(*loop).watch_directory(dir, [&] {
         if (++events == 2) {
             signal_self(SIGHUP);
@@ -162,6 +170,23 @@ TEST_F(Posix, LoopProcessDirectoryAndSignals)
     run(*loop);
     EXPECT_GE(events, 3);
     EXPECT_FALSE(posix(*loop).watch_directory(dir + "/missing", [] {}));
+}
+
+TEST_F(Posix, LoopKeepsEventsAfterStop)
+{
+    auto loop = make_event_loop();
+    int fired = 0;
+    for (int i = 0; i < 2; ++i) {
+        loop->add_timer(std::chrono::milliseconds(1), [&] {
+            ++fired;
+            loop->stop();
+        });
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    loop->run();
+    EXPECT_EQ(fired, 1);
+    loop->run(); // the second timer came with the first one
+    EXPECT_EQ(fired, 2);
 }
 
 #if defined(__linux__)
