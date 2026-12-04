@@ -37,7 +37,7 @@ try {
         Invoke-Wix "$here\service.wxs" "$OutDir\$($s.Program)-$Version-$Arch.msi" @(
             "Program=$($s.Program)", "Service=$($s.Service)", "Title=$($s.Title)",
             "Description=$($s.Description)", "UpgradeCode=$($s.UpgradeCode)", "Version=$Version",
-            "Exe=$BinDir\$($s.Program).exe")
+            "Exe=$BinDir\$($s.Program).exe", "BinDir=$BinDir")
     }
     Invoke-Wix "$here\wolng.wxs" "$OutDir\wolng-$Version-$Arch.msi" @("Version=$Version", "Exe=$BinDir\wolng.exe")
 

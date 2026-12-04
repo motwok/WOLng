@@ -7,7 +7,7 @@
 
 namespace wolng {
 
-// The modules of this release for this OS, linked into wolngd.
+// The modules linked into wolngd (MOD-1): host and command.
 ModuleSet builtin_modules();
 
 } // namespace wolng

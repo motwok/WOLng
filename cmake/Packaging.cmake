@@ -17,6 +17,9 @@ install(TARGETS wolng RUNTIME DESTINATION bin COMPONENT wolng)
 foreach(program IN LISTS WOLNG_SERVICES)
   install(TARGETS ${program} RUNTIME DESTINATION bin COMPONENT ${program})
 endforeach()
+# wolng_sdk and the module binaries (LOAD-1, LOAD-5).
+install(TARGETS wolng_sdk LIBRARY DESTINATION lib/wolng COMPONENT wolngd)
+install(TARGETS ${WOLNG_MODULE_BINARIES} LIBRARY DESTINATION lib/wolng/modules COMPONENT wolngd)
 
 if(APPLE)
   install(DIRECTORY "${CMAKE_BINARY_DIR}/WOLng.bundle" DESTINATION lib/wolng COMPONENT wolng-common)

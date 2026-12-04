@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- One WOLng service (PKG-1, SVC-1, SVC-2). Built by build-windows.ps1 with -d Program, Service, Title,
-     Description, UpgradeCode, Version and Exe. -->
+     Description, UpgradeCode, Version, Exe and BinDir. -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
   <Package Name="$(Title)" Manufacturer="Emmo Emminghaus" Version="$(Version)" UpgradeCode="$(UpgradeCode)"
            Scope="perMachine" Compressed="yes">
@@ -25,6 +25,7 @@
           <util:EventSource Log="Application" Name="$(Service)" EventMessageFile="[#ServiceExe]"
                             SupportsErrors="yes" SupportsWarnings="yes" SupportsInformationals="yes" />
         </Component>
+        <Directory Id="ModulesFolder" Name="modules" />
       </Directory>
     </StandardDirectory>
     <!-- Configuration of all services: administrators and SYSTEM only, stays on uninstall (SEC-1). Same
@@ -37,6 +38,9 @@
     <Feature Id="Main">
       <ComponentRef Id="ServiceProgram" />
       <ComponentRef Id="ConfigKey" />
+      <!-- wolng_sdk.dll, the C++ runtime and the module binaries (LOAD-1, LOAD-5). -->
+      <Files Directory="INSTALLFOLDER" Include="$(BinDir)\*.dll" />
+      <Files Directory="ModulesFolder" Include="$(BinDir)\modules\*.dll" />
     </Feature>
   </Package>
 </Wix>

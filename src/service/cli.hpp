@@ -69,7 +69,4 @@ int service_cli(const std::vector<std::string>& args, ServiceCliEnv& env);
 std::vector<ModuleListing> scan_modules(const std::vector<Module*>& modules, EventLoop& loop,
                                         const Translator* translator);
 
-// otpauth URI of a generated key (KEY-3).
-std::string otpauth_uri(const std::string& host, std::uint32_t keyid, const std::string& base32);
-
 } // namespace wolng

@@ -3,6 +3,7 @@
 
 #include "platform/console.hpp"
 #include "platform/crypto.hpp"
+#include "service/module_loading.hpp"
 #include "version.hpp"
 
 #include <algorithm>
@@ -75,6 +76,33 @@ private:
     std::vector<NetInterface> interfaces_;
 };
 
+// The built-in modules and those of the module folder (LOAD-3); infos: every module with its state (CLI-7).
+ModuleSet with_loaded(const ModuleSet& builtin, Logger& log, std::vector<ModuleInfo>* infos = nullptr)
+{
+    CliModuleHost host(nullptr, {});
+    std::vector<std::string> names;
+    for (const auto& make : builtin.modules) {
+        names.push_back(make(host)->name());
+    }
+    names.emplace_back("command");
+    const auto loaded = load_modules(*make_module_loader(), names, log);
+    ModuleSet set = builtin;
+    set.modules.insert(set.modules.end(), loaded.factories.begin(), loaded.factories.end());
+    if (infos != nullptr) {
+        for (const auto& name : names) {
+            infos->push_back(ModuleInfo{name, std::string(version_string), std::nullopt});
+        }
+        infos->insert(infos->end(), loaded.infos.begin(), loaded.infos.end());
+    }
+    return set;
+}
+
+// Errors of loading modules on the console.
+struct CliLog {
+    std::unique_ptr<LogSink> sink = make_console_sink();
+    Logger log{*sink, Level::error};
+};
+
 } // namespace
 
 std::unique_ptr<ModuleHost> make_cli_module_host(const Translator* translator, SecretMap secrets)
@@ -82,11 +110,12 @@ std::unique_ptr<ModuleHost> make_cli_module_host(const Translator* translator, S
     return std::make_unique<CliModuleHost>(translator, std::move(secrets));
 }
 
-int run_daemon(const RunOptions& options, bool service_mode, const ModuleSet& modules)
+int run_daemon(const RunOptions& options, bool service_mode, const ModuleSet& builtin)
 {
     const auto body = [&](ServiceHost* service) -> int {
         auto sink = service_mode ? make_service_sink() : make_console_sink();
         Logger log(*sink, options.level.value_or(Level::info));
+        const auto modules = with_loaded(builtin, log);
         auto loop = make_event_loop();
         auto runner = make_process_runner(*loop);
         auto store = make_service_store(options.config_file);
@@ -173,19 +202,16 @@ ServiceCliEnv platform_cli_env(const ModuleSet& modules, const Translator* trans
     env.read_stdin = read_all_stdin;
     env.run = [modules](const RunOptions& options) { return run_daemon(options, false, modules); };
     env.service = [modules] { return run_daemon(RunOptions{}, true, modules); };
-    env.modules = [modules, translator] {
-        CliModuleHost host(translator, {});
+    env.modules = [modules] {
+        CliLog cli;
         std::vector<ModuleInfo> out;
-        for (const auto& make : modules.modules) {
-            out.push_back(ModuleInfo{make(host)->name(), std::string(version_string), std::nullopt});
-        }
-        if (modules.profiles) {
-            out.push_back(ModuleInfo{"command", std::string(version_string), std::nullopt});
-        }
+        with_loaded(modules, cli.log, &out);
         std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
         return out;
     };
-    env.scan = [modules, translator](const ServiceConfig& config, const SecretMap& secrets) {
+    env.scan = [builtin = modules, translator](const ServiceConfig& config, const SecretMap& secrets) {
+        CliLog cli;
+        const auto modules = with_loaded(builtin, cli.log);
         CliModuleHost host(translator, secrets);
         std::vector<std::unique_ptr<Module>> list;
         for (const auto& make : modules.modules) {

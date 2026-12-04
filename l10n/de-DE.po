@@ -244,3 +244,18 @@ msgstr "Das Geheimnis {1} gibt es nicht."
 
 msgid "msg_section_unused"
 msgstr "Nicht benutzt, das Modul ist nicht installiert: [{1}]"
+
+msgid "err_module_load"
+msgstr "{1} lässt sich nicht laden: {2}"
+
+msgid "err_module_entry"
+msgstr "{1} ist kein WOLng-Modul (wolng_module_entry fehlt)."
+
+msgid "err_module_abi"
+msgstr "{1} hat die Modulschnittstelle {2}; wolngd braucht {3}."
+
+msgid "err_module_release"
+msgstr "{1} stammt aus Release {2}; wolngd ist {3}."
+
+msgid "err_module_duplicate"
+msgstr "{1}: Ein Modul namens {2} ist schon geladen."
