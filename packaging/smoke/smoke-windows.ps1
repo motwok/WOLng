@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Release smoke test (TST-6) as administrator: install the sender and service MSIs from <dir>, check the
-# version and the running service, let the relay forward a packet sent with wolng to a local test socket,
-# uninstall. Usage: smoke-windows.ps1 -Dir <dir> -Version X.Y.Z -Arch x64|arm64
+# Release smoke test (TST-6) as administrator: install the sender MSI and the service MSI with the module
+# relay from <dir>, check the version, the running service and its restart after a change of the modules
+# (LOAD-4), let the relay forward a packet sent with wolng to a local test socket, uninstall.
+# Usage: smoke-windows.ps1 -Dir <dir> -Version X.Y.Z -Arch x64|arm64
 param(
     [Parameter(Mandatory)] [string] $Dir,
     [Parameter(Mandatory)] [string] $Version,
@@ -27,18 +28,24 @@ function Invoke-Program([string] $Program, [string[]] $Arguments) {
 }
 
 $sender = "$Dir\wolng-$Version-$Arch.msi"
-$relay = "$Dir\wolngd-$Version-$Arch.msi"
+$service = "$Dir\wolngd-$Version-$Arch.msi"
 Invoke-Msi @('/i', $sender, '/qn')
-Invoke-Msi @('/i', $relay, '/qn')
+Invoke-Msi @('/i', $service, 'ADDLOCAL=relay', '/qn')
 
 Assert ((Invoke-Program wolng @('version')) -eq "wolng $Version") 'sender version'
-Assert ((Invoke-Program wolngd @('version')) -eq "wolngd $Version") 'relay version'
+Assert ((Invoke-Program wolngd @('version')) -eq "wolngd $Version") 'service version'
 Assert ((Get-Service WOLng).Status -eq 'Running') 'service running after install (SVC-2)'
 $machinePath = [Environment]::GetEnvironmentVariable('PATH', 'Machine')
 Assert ($machinePath -split ';' -contains "$bin\") 'program folder in PATH'
 $acl = Get-Acl 'HKLM:\SOFTWARE\WOLng'
 Assert ($acl.AreAccessRulesProtected) 'configuration key protected (SEC-1)'
 Assert (-not ($acl.Access | Where-Object { $_.IdentityReference -match 'Users|Benutzer' })) 'no access for users'
+Assert ((Invoke-Program wolngd @('module', 'list')) -contains "relay`t$Version`t0`tloaded") 'module relay loaded'
+$before = (Get-CimInstance Win32_Service -Filter "Name='WOLng'").ProcessId
+Invoke-Msi @('/i', $service, 'ADDLOCAL=docker_container', '/qn')
+Assert (Test-Path "$bin\modules\wolng-docker-container.dll") 'module added'
+$after = Get-CimInstance Win32_Service -Filter "Name='WOLng'"
+Assert ($after.State -eq 'Running' -and $after.ProcessId -ne $before) 'service restarted after a change of the modules (LOAD-4)'
 Stop-Service WOLng
 
 Invoke-Program wolngd @('key', 'generate', '1') | Out-Null
@@ -76,9 +83,10 @@ Assert ($text -match 'forwarded') 'relay forwarded'
 Assert ($text -match 'verified=yes') 'relay checked the code'
 Assert ($received -eq 102) "sink received 102 bytes (got $received)"
 
-Invoke-Msi @('/x', $relay, '/qn')
+Invoke-Msi @('/x', $service, '/qn')
 Invoke-Msi @('/x', $sender, '/qn')
-Assert (-not (Test-Path "$bin\wolngd.exe")) 'relay removed'
+Assert (-not (Test-Path "$bin\wolngd.exe")) 'service removed'
 Assert (-not (Test-Path "$bin\wolng.exe")) 'sender removed'
-Assert (-not (Get-Service WOLng -ErrorAction SilentlyContinue)) 'service removed'
+Assert (-not (Test-Path "$bin\modules")) 'modules removed'
+Assert (-not (Get-Service WOLng -ErrorAction SilentlyContinue)) 'service unregistered'
 'smoke test ok'

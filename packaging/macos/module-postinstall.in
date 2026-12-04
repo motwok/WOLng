@@ -1,0 +1,5 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Modules are loaded at start only: a running service restarts after a module was installed (LOAD-4).
+launchctl kickstart -k system/@LABEL@ >/dev/null 2>&1 || true
+exit 0

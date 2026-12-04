@@ -38,15 +38,21 @@ checksums of all files.
 
 | File | Content |
 |---|---|
-| `wolngd-X.Y.Z-<arch>.msi` | service `WOLng` |
+| `wolngd-X.Y.Z-<arch>.msi` | service `WOLng` with the modules as features |
 | `wolng-X.Y.Z-<arch>.msi` | sender `wolng`, adds the program folder to `PATH` |
 | `wolng-X.Y.Z-windows-<arch>.zip` | sender `wolng.exe` without installation |
 
 `<arch>` is `x64` or `arm64`. Install by double-click or silently:
 
 ```powershell
-msiexec /i wolngd-X.Y.Z-x64.msi /qn
+msiexec /i wolngd-X.Y.Z-x64.msi ADDLOCAL=relay,hyperv /qn
 ```
+
+- Modules: `host` and `command` are always installed. The features `relay`, `hyperv`, `docker_container` and
+  `docker_compose` add modules; `hyperv` is preselected if Hyper-V is installed, the Docker modules if Docker
+  Desktop or Docker Engine is installed. Change them later in *Settings → Apps → WOLng service → Modify*
+  or with `msiexec /i <file>.msi ADDLOCAL=<feature>` or `REMOVE=<feature>`; a running service restarts.
+- The service MSI replaces the MSIs of former versions with separate services.
 
 - Programs go to `C:\Program Files\WOLng\`. The service runs as LocalSystem, starts automatically and is
   restarted after a failure.
@@ -60,19 +66,23 @@ msiexec /i wolngd-X.Y.Z-x64.msi /qn
 | Package | Content |
 |---|---|
 | `wolng` | sender |
-| `wolngd` | service with all modules, unit `wolngd.service` |
+| `wolngd` | service with the modules `host` and `command`, unit `wolngd.service` |
+| `wolng-relay` | module `relay` |
+| `wolng-libvirt` | module `libvirt`, needs the libvirt library |
+| `wolng-docker-container` | module `docker-container`, recommends Docker |
+| `wolng-docker-compose` | module `docker-compose`, needs the Compose plugin |
 | `wolng-common` | translations and license; installed automatically with the others |
 
 Debian, Ubuntu and derivatives:
 
 ```bash
-sudo apt install ./wolng-common_X.Y.Z_amd64.deb ./wolngd_X.Y.Z_amd64.deb
+sudo apt install ./wolng-common_X.Y.Z_amd64.deb ./wolngd_X.Y.Z_amd64.deb ./wolng-relay_X.Y.Z_amd64.deb
 ```
 
 Fedora, RHEL and derivatives:
 
 ```bash
-sudo dnf install ./wolng-common-X.Y.Z-1.x86_64.rpm ./wolngd-X.Y.Z-1.x86_64.rpm
+sudo dnf install ./wolng-common-X.Y.Z-1.x86_64.rpm ./wolngd-X.Y.Z-1.x86_64.rpm ./wolng-relay-X.Y.Z-1.x86_64.rpm
 ```
 
 The service is **not** enabled by the package: set up keys and grants first (next section), then
@@ -81,11 +91,10 @@ The service is **not** enabled by the package: set up keys and grants first (nex
 sudo systemctl enable --now wolngd
 ```
 
-- Programs go to `/usr/bin`, the unit to `/usr/lib/systemd/system`.
+- Programs go to `/usr/bin`, the unit to `/usr/lib/systemd/system`, modules to `/usr/lib/wolng/modules`.
+  Installing or removing a module package restarts a running service.
 - Configuration, keys, secrets and grants live in `/etc/wolng` (owned by root, mode 0700). It stays when
   you remove the packages.
-- The `libvirt` module works only if the libvirt library is installed (`libvirt0` on Debian and Ubuntu,
-  `libvirt-libs` on Fedora and RHEL); without it, `wolngd` still serves all other modules.
 - Log: `journalctl -u wolngd`.
 
 ## macOS
@@ -93,7 +102,7 @@ sudo systemctl enable --now wolngd
 | File | Content |
 |---|---|
 | `wolng-X.Y.Z-macos-arm64.pkg` | sender `wolng` |
-| `wolngd-X.Y.Z-macos-arm64.pkg` | service (host, relay, Docker and your own profiles), LaunchDaemon `de.mo2000.wolng.wolngd` |
+| `wolngd-X.Y.Z-macos-arm64.pkg` | service with your own profiles and the modules as choices, LaunchDaemon `de.mo2000.wolng.wolngd` |
 
 ### Gatekeeper
 
@@ -109,7 +118,10 @@ xattr -d com.apple.quarantine wolngd-X.Y.Z-macos-arm64.pkg
 sudo installer -pkg wolngd-X.Y.Z-macos-arm64.pkg -target /
 ```
 
-- Programs go to `/usr/local/bin`, translations to `/usr/local/lib/wolng`.
+- Programs go to `/usr/local/bin`, translations and modules to `/usr/local/lib/wolng`.
+- Modules: choose them under *Customize* in the installer; the Docker modules are preselected if Docker
+  Desktop is installed. From the terminal, select them with `-applyChoiceChangesXML` (choice ids `relay`,
+  `docker-container`, `docker-compose`). Installing again with another choice restarts the service.
 - Configuration, keys, secrets and grants live in `/Library/Application Support/WOLng` (owned by root,
   mode 0700).
 - The LaunchDaemon in `/Library/LaunchDaemons` is loaded during installation and runs as root.
@@ -185,13 +197,15 @@ the relay.
 ## Uninstalling
 
 - Windows: *Settings → Apps*, or `msiexec /x <file>.msi /qn`.
-- Linux: `sudo apt remove wolngd` or `sudo dnf remove wolngd`; the service is stopped first.
+- Linux: `sudo apt remove wolngd` or `sudo dnf remove wolngd` (removes the module packages too); the service is
+  stopped first.
 - macOS has no uninstaller for packages:
 
   ```bash
   sudo launchctl bootout system/de.mo2000.wolng.wolngd
   sudo rm /Library/LaunchDaemons/de.mo2000.wolng.wolngd.plist /usr/local/bin/wolngd
-  sudo pkgutil --forget de.mo2000.wolng.wolngd
+  sudo rm -r /usr/local/lib/wolng/modules /usr/local/lib/wolng/libwolng_sdk.dylib
+  pkgutil --pkgs | grep '^de\.mo2000\.wolng\.wolngd' | xargs -n 1 sudo pkgutil --forget
   ```
 
   `/usr/local/lib/wolng` belongs to all WOLng packages; remove it with the last one.
