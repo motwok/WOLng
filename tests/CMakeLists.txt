@@ -21,6 +21,7 @@ set(WOLNG_UNIT_TESTS
   unit/test_profile.cpp
   unit/test_posix.cpp
   unit/test_rate_limit.cpp
+  unit/test_replay.cpp
   unit/test_receiver.cpp
   unit/test_relay.cpp
   unit/test_sender.cpp

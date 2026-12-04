@@ -7,7 +7,7 @@
 namespace wolng {
 
 VerifyResult verify_packet(const Packet& packet, const TargetGrant* grant, const KeyMap& keys, std::uint32_t window,
-                           std::int64_t unix_time, const HmacSha1& hmac)
+                           std::int64_t unix_time, const HmacSha1& hmac, const std::function<bool()>& replayed)
 {
     VerifyResult r;
     if (!packet.password) {
@@ -28,6 +28,10 @@ VerifyResult verify_packet(const Packet& packet, const TargetGrant* grant, const
     if (grant == nullptr || !grant->allows(pw.keyid)) {
         r.reason = "key_not_granted";
         r.failure = true;
+        return r;
+    }
+    if (replayed && replayed()) {
+        r.reason = "replayed";
         return r;
     }
 

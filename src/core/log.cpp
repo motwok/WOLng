@@ -104,7 +104,7 @@ std::uint32_t event_id(std::string_view name)
 
 Level discard_level(std::string_view reason)
 {
-    if (reason == "unknown_target" || reason == "duplicate") {
+    if (reason == "unknown_target" || reason == "duplicate" || reason == "replayed") {
         return Level::debug;
     }
     if (reason == "action_not_supported") {
