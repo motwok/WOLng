@@ -1,15 +1,14 @@
 # Platforms
 
-`wolng-hyperv` (Windows) and `wolng-vmd` (Linux, macOS) control machines on several platforms at the
-same time:
+`wolng-vmd` controls machines on several platforms at the same time:
 
-| Platform | Program | Targets |
+| Platform | Runs on | Targets |
 |---|---|---|
-| `hyperv` | `wolng-hyperv` | Hyper-V VMs |
-| `libvirt` | `wolng-vmd` on Linux | libvirt domains (KVM/QEMU and other libvirt drivers) |
-| `docker` | both | Docker containers |
-| `compose` | both | Docker Compose stacks |
-| your own profile | both | whatever your commands control |
+| `hyperv` | Windows | Hyper-V VMs |
+| `libvirt` | Linux | libvirt domains (KVM/QEMU and other libvirt drivers) |
+| `docker` | all | Docker containers |
+| `compose` | all | Docker Compose stacks |
+| your own profile | all | whatever your commands control |
 
 A packet names a MAC; the service looks it up in the machine lists of all platforms and in the MACs of
 its host. A MAC that belongs to more than one target is logged as `mac_conflict` when the lists are
@@ -34,7 +33,7 @@ into its network. The MAC in the packet only selects the target.
 
 ## Hyper-V
 
-- Needs the Hyper-V role. The service runs as LocalSystem; `wolng-hyperv machine list` needs an elevated
+- Needs the Hyper-V role. The service runs as LocalSystem; `wolng-vmd machine list` needs an elevated
   prompt or membership in *Hyper-V Administrators*.
 - Target ID: `hyperv:<VM ID>` (the GUID of `Get-VM | Select Name, Id`). MACs: all network adapters of the
   VM, static or dynamic. Hyper-V assigns a dynamic MAC only at the first start; until then the VM cannot
@@ -175,5 +174,5 @@ reset = VBoxManage controlvm {id} reset
 Targets are then `vbox:<uuid>`, for example `sudo wolng-vmd target grant vbox:<uuid> 1`, or by name:
 `sudo wolng-vmd target grant "My VM" 1`.
 
-On Windows a profile works the same way in `wolng-hyperv`, without `run_as`; scripts run through their
+On Windows a profile works the same way, without `run_as`; scripts run through their
 interpreter, for example `list = powershell -NoProfile -File C:\Scripts\list.ps1`.

@@ -137,11 +137,11 @@ TEST(Config, SchemaPerProgram)
 
 TEST(Config, Names)
 {
-    EXPECT_EQ(program_name(ProgramKind::hyperv), "wolng-hyperv");
+    EXPECT_EQ(program_name(ProgramKind::hyperv), "wolng-vmd");
     EXPECT_EQ(program_name(ProgramKind::vmd), "wolng-vmd");
     EXPECT_EQ(program_name(ProgramKind::relay), "wolng-relay");
     EXPECT_EQ(program_name(ProgramKind::hostd), "wolng-hostd");
-    EXPECT_EQ(service_key_name(ProgramKind::hyperv), "HyperV");
+    EXPECT_EQ(service_key_name(ProgramKind::hyperv), "VM");
     EXPECT_EQ(service_key_name(ProgramKind::vmd), "VM");
     EXPECT_EQ(service_key_name(ProgramKind::relay), "Relay");
     EXPECT_EQ(service_key_name(ProgramKind::hostd), "Host");

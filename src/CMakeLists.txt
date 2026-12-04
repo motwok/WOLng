@@ -160,11 +160,8 @@ if(NOT WIN32 AND NOT APPLE)
   target_link_libraries(wolng_libvirt PUBLIC wolng_machines ${CMAKE_DL_LIBS})
   wolng_target_settings(wolng_libvirt)
   wolng_program(wolng-vmd wolng_libvirt)
-elseif(APPLE)
+else()
   wolng_program(wolng-vmd wolng_machines)
-endif()
-if(WIN32)
-  wolng_program(wolng-hyperv wolng_machines)
 endif()
 
 # Catalogs besides the message table compiled into the programs (L10N-2): gettext on Linux, a bundle on macOS.

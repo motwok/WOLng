@@ -10,13 +10,13 @@ Which service goes where:
 
 | You want to … | Install |
 |---|---|
-| start and stop Hyper-V VMs, Docker containers or Compose stacks on Windows | `wolng-hyperv` |
+| start and stop Hyper-V VMs, Docker containers or Compose stacks on Windows | `wolng-vmd` |
 | start and stop libvirt VMs (KVM/QEMU), Docker containers or Compose stacks on Linux | `wolng-vmd` |
 | start and stop Docker containers or Compose stacks on a Mac | `wolng-vmd` |
 | shut down or restart a computer without VMs | `wolng-hostd` |
 | wake machines in another network, or from the internet | `wolng-relay` in that network |
 
-`wolng-hyperv`, `wolng-vmd` and `wolng-relay` can also shut down and restart their own host, so a host
+`wolng-vmd` and `wolng-relay` can also shut down and restart their own host, so a host
 needs at most one WOLng service. Two services on one host must not listen on the same port.
 
 ## Requirements
@@ -36,7 +36,7 @@ checksums of all files.
 
 | File | Content |
 |---|---|
-| `wolng-hyperv-X.Y.Z-<arch>.msi` | service `WOLngHyperV` |
+| `wolng-vmd-X.Y.Z-<arch>.msi` | service `WOLngVM` |
 | `wolng-relay-X.Y.Z-<arch>.msi` | service `WOLngRelay` |
 | `wolng-hostd-X.Y.Z-<arch>.msi` | service `WOLngHost` |
 | `wolng-X.Y.Z-<arch>.msi` | sender `wolng`, adds the program folder to `PATH` |
@@ -53,7 +53,7 @@ msiexec /i wolng-hostd-X.Y.Z-x64.msi /qn
 - Configuration, keys and grants live in `HKLM\SOFTWARE\WOLng`, readable only by administrators and
   SYSTEM. The key stays when you uninstall; delete it by hand if you want to remove everything.
 - The packages are not signed; SmartScreen may ask once before the installation.
-- Log: Event Viewer, *Windows Logs → Application*, source `WOLngHyperV`, `WOLngRelay` or `WOLngHost`.
+- Log: Event Viewer, *Windows Logs → Application*, source `WOLngVM`, `WOLngRelay` or `WOLngHost`.
 
 ## Linux
 

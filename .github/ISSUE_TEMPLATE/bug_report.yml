@@ -34,9 +34,9 @@ body:
       label: Which program?
       options:
         - wolng (sender)
-        - wolng-hyperv
+        - wolng-vmd (Hyper-V)
         - wolng-vmd (libvirt)
-        - wolng-hyperv or wolng-vmd (Docker)
+        - wolng-vmd (Docker)
         - wolng-relay
         - wolng-hostd
     validations:

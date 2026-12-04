@@ -15,8 +15,7 @@ and restart, protected by a time-based one-time password that also covers the ac
 | Program | Runs on | What it does |
 |---|---|---|
 | `wolng` | Windows, Linux, macOS | Sends a packet with an action and a one-time password |
-| `wolng-hyperv` | Windows | Service: controls the Hyper-V VMs and the Docker containers and Compose stacks of the host, shuts down or restarts the host |
-| `wolng-vmd` | Linux (libvirt, Docker), macOS (Docker) | Service: the same for libvirt VMs and Docker containers and Compose stacks |
+| `wolng-vmd` | Windows (Hyper-V, Docker), Linux (libvirt, Docker), macOS (Docker) | Service: controls the VMs and the Docker containers and Compose stacks of the host, shuts down or restarts the host |
 | `wolng-relay` | Windows, Linux, macOS | Service: forwards packets into other networks, optionally checks them first |
 | `wolng-hostd` | Windows, Linux, macOS | Service: shuts down or restarts its own computer |
 
@@ -25,7 +24,7 @@ and restart, protected by a time-based one-time password that also covers the ac
 ```mermaid
 flowchart LR
   S[wolng] -->|UDP, magic packet + 6-byte password| R[wolng-relay]
-  S --> H[wolng-hyperv / wolng-vmd]
+  S --> H[wolng-vmd]
   R --> H
   R --> D[wolng-hostd]
   H -->|start, shut down, stop, reset, restart| V[VMs, containers, stacks]
