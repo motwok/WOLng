@@ -153,7 +153,16 @@ TEST(Config, ModulesNotLoaded)
     EXPECT_EQ(compose.config.compose_enabled, std::optional<bool>(false));
     const auto ctext = format_config(compose.config, ModuleNames{"docker-compose"});
     EXPECT_NE(ctext.find("[docker]\nsocket = "), std::string::npos) << ctext;
-    EXPECT_NE(ctext.find("[compose]\nenabled = no\n"), std::string::npos) << ctext;
+    EXPECT_NE(ctext.find("[compose]\nenabled = no\ncommand = docker compose\n"), std::string::npos) << ctext;
+    const auto stacks = load("[compose]\nstacks = /srv/a\nstacks = /srv/b/*\ncommand = docker-compose -f x\n",
+                             ModuleNames{"docker-compose"});
+    EXPECT_TRUE(stacks.errors.empty());
+    EXPECT_EQ(stacks.config.compose_stacks, (std::vector<std::string>{"/srv/a", "/srv/b/*"}));
+    EXPECT_EQ(stacks.config.compose_command, "docker-compose -f x");
+    EXPECT_NE(format_config(stacks.config, ModuleNames{"docker-compose"})
+                  .find("stacks = /srv/a\nstacks = /srv/b/*\ncommand = docker-compose -f x\n"),
+              std::string::npos);
+    EXPECT_FALSE(load("[compose]\ncommand = \"unclosed\n", ModuleNames{"docker-compose"}).errors.empty());
 }
 
 TEST(Config, Priorities)

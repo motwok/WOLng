@@ -586,7 +586,8 @@ TEST_F(Win, ProcessRunner)
             loop->stop();
         }
     };
-    runner->run({"cmd.exe", "/c", "echo hi"}, std::chrono::seconds(10), collect);
+    runner->run_env({"cmd.exe", "/c", "echo %WOLNG_GREETING%"}, {"WOLNG_GREETING=hi"}, std::chrono::seconds(10),
+                    collect);
     runner->run({"cmd.exe", "/c", "echo oops 1>&2 & exit 3"}, std::chrono::seconds(10), collect);
     runner->run({"C:\\nonexistent\\program.exe"}, std::chrono::seconds(10), collect);
     runner->run({"cmd.exe", "/c", "for /l %i in (1,1,3000) do @echo 01234567890123456789012345678901234567890"},

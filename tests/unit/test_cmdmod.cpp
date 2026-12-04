@@ -19,6 +19,11 @@ public:
         calls.push_back({"", argv, timeout});
         done(next());
     }
+    void run_env(const std::vector<std::string>& argv, const std::vector<std::string>&, std::chrono::seconds timeout,
+                 std::function<void(ProcessResult)> done) override
+    {
+        run(argv, timeout, std::move(done));
+    }
     void run_as(const std::string& user, const std::vector<std::string>& argv, std::chrono::seconds timeout,
                 std::function<void(ProcessResult)> done) override
     {

@@ -239,6 +239,12 @@ public:
         calls.push_back(argv);
         done(result);
     }
+    void run_env(const std::vector<std::string>& argv, const std::vector<std::string>& env, std::chrono::seconds,
+                 std::function<void(ProcessResult)> done) override
+    {
+        envs.push_back(env);
+        run(argv, std::chrono::seconds(0), std::move(done));
+    }
     void run_as(const std::string&, const std::vector<std::string>& argv, std::chrono::seconds,
                 std::function<void(ProcessResult)> done) override
     {
@@ -246,6 +252,7 @@ public:
     }
     std::vector<std::vector<std::string>> calls;
     ProcessResult result;
+    std::vector<std::vector<std::string>> envs;
 };
 
 class InlineWorker : public Worker {

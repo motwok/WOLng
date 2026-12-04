@@ -543,6 +543,15 @@ bool has_line(const std::string& log, const std::vector<std::string>& parts)
     return false;
 }
 
+std::size_t count_lines(const std::string& log, const std::vector<std::string>& parts)
+{
+    std::size_t n = 0;
+    for (const auto& line : split(log, '\n')) {
+        n += std::all_of(parts.begin(), parts.end(), [&](const std::string& p) { return contains(line, p); }) ? 1 : 0;
+    }
+    return n;
+}
+
 } // namespace
 
 #if !defined(_WIN32)
@@ -566,6 +575,11 @@ TEST_F(Programs, DockerStandIn)
     ASSERT_EQ(vmd({"config", "set", "general", "listen", "47330"}).exit_code, 0);
     ASSERT_EQ(vmd({"config", "set", "host", "mac", "02:00:00:00:00:7F"}).exit_code, 0);
     ASSERT_EQ(vmd({"config", "set", "docker", "socket", sock}).exit_code, 0);
+    const auto calls = (dir_ / "compose.log").string();
+    ASSERT_EQ(vmd({"config", "set", "compose", "command",
+                   "python3 " + std::string(WOLNG_SOURCE_DIR) + "/tests/integration/fake_compose.py " + calls})
+                  .exit_code,
+              0);
 #if defined(__linux__)
     ASSERT_EQ(vmd({"config", "set", "libvirt", "enabled", "no"}).exit_code, 0);
 #endif
@@ -577,6 +591,7 @@ TEST_F(Programs, DockerStandIn)
     EXPECT_TRUE(contains(listed.out, "compose:demo\tdemo\t02:42:00:00:00:10\trunning")) << listed.out;
     ASSERT_EQ(vmd({"key", "generate", "3"}).exit_code, 0);
     ASSERT_EQ(vmd({"target", "grant", "web", "3"}).exit_code, 0);
+    ASSERT_EQ(vmd({"target", "grant", "compose:demo", "3"}).exit_code, 0);
     ASSERT_EQ(run({bin("wolng"), "key", "set", "3", key_of("wolngd", "3")}).exit_code, 0);
 
     set_env("WOLNG_TEST_EXIT_AFTER_MS", "60000");
@@ -586,12 +601,20 @@ TEST_F(Programs, DockerStandIn)
     EXPECT_EQ(run({bin("wolng"), "02:00:00:00:00:21", "127.0.0.1:47330", "-keyid", "3", "-action", "reset"}).exit_code,
               0);
     EXPECT_EQ(run({bin("wolng"), "02:00:00:00:00:21", "127.0.0.1:47330", "-keyid", "3"}).exit_code, 0);
+    EXPECT_EQ(
+        run({bin("wolng"), "02:42:00:00:00:10", "127.0.0.1:47330", "-keyid", "3", "-action", "shutdown-now"}).exit_code,
+        0);
     pause(1500);
     stop_service(47330);
     const auto r = wait(service);
     EXPECT_EQ(r.exit_code, 0) << r.err;
     EXPECT_TRUE(has_line(r.err, {"executed", "target=docker:web", "action=reset"})) << r.err;
     EXPECT_TRUE(has_line(r.err, {"state_unchanged", "target=docker:web", "action=start"})) << r.err;
+    EXPECT_TRUE(has_line(r.err, {"executed", "target=compose:demo"})) << r.err;
+    std::ifstream compose_log(calls);
+    const std::string compose_calls((std::istreambuf_iterator<char>(compose_log)), std::istreambuf_iterator<char>());
+    EXPECT_TRUE(contains(compose_calls, "unix://" + sock + " version --short\n")) << compose_calls;
+    EXPECT_TRUE(contains(compose_calls, " --project-directory /demo --project-name demo stop\n")) << compose_calls;
 
     const int fd = socket(AF_UNIX, SOCK_STREAM, 0);
     sockaddr_un addr{};
@@ -657,9 +680,17 @@ TEST_F(Programs, DockerEngine)
         }
         return state(name);
     };
+    const auto stack = dir_ / "stack";
+    const auto compose = [&](std::vector<std::string> args) {
+        args.insert(args.begin(), {"compose", "--project-directory", stack.string()});
+        return docker(args);
+    };
     const auto remove_all = [&] {
         for (const auto& name : all) {
             docker({"rm", "-f", name});
+        }
+        if (std::filesystem::exists(stack)) {
+            compose({"down"});
         }
     };
     const auto tool = [&](std::vector<std::string> args) {
@@ -677,11 +708,18 @@ TEST_F(Programs, DockerEngine)
 #if !defined(_WIN32)
     create({"--name", fixed, "--mac-address", "02:00:00:00:a0:02"});
 #endif
-    create(
-        {"--name", db, "--label", "com.docker.compose.project=" + project, "--label", "com.docker.compose.service=db"});
-    create({"--name", app, "--label", "com.docker.compose.project=" + project, "--label",
-            "com.docker.compose.service=app", "--label", "com.docker.compose.depends_on=db:service_started:false",
-            "--label", "de.mo2000.wolng.stack.mac=02:00:00:00:A0:03"});
+    // A stack from [compose] stacks, not up yet (COMP-2, COMP-3).
+    std::filesystem::create_directories(stack);
+    std::string service_command;
+    for (const auto& part : command) {
+        service_command += (service_command.empty() ? "" : ", ") + std::string("\"") + part + "\"";
+    }
+    std::ofstream(stack / "compose.yaml")
+        << "name: " << project << "\nservices:\n"
+        << "  db:\n    image: " << image << "\n    command: [" << service_command << "]\n    stop_grace_period: 1s\n"
+        << "  app:\n    image: " << image << "\n    command: [" << service_command << "]\n"
+        << "    stop_grace_period: 1s\n    depends_on: [db]\n"
+        << "    labels:\n      de.mo2000.wolng.stack.mac: \"02:00:00:00:A0:03\"\n";
     const auto plain_mac = std::string(
         trim(docker({"inspect", "-f", "{{range .NetworkSettings.Networks}}{{.MacAddress}}{{end}}", plain}).out));
 
@@ -689,6 +727,7 @@ TEST_F(Programs, DockerEngine)
     ASSERT_EQ(tool({"config", "set", "host", "mac", "02:00:00:00:00:8F"}).exit_code, 0);
     ASSERT_EQ(tool({"config", "set", "machines", "shutdown_delay", "0"}).exit_code, 0);
     ASSERT_EQ(tool({"config", "set", "machines", "restart_delay", "0"}).exit_code, 0);
+    ASSERT_EQ(tool({"config", "set", "compose", "stacks", stack.string()}).exit_code, 0);
 #if defined(_WIN32)
     // Second owner of the conflicting MAC: a profile (no Hyper-V on runners, open question 1).
     ASSERT_EQ(tool({"config", "set", "hyperv", "enabled", "no"}).exit_code, 0);
@@ -706,7 +745,8 @@ TEST_F(Programs, DockerEngine)
     EXPECT_TRUE(contains(listed.out, "docker-compose\tok")) << listed.out;
     EXPECT_TRUE(contains(listed.out, "docker:" + labeled + "\t" + labeled + "\t02:00:00:00:A0:01," + conflict))
         << listed.out;
-    EXPECT_TRUE(contains(listed.out, "compose:" + project + "\t" + project + "\t02:00:00:00:A0:03\t")) << listed.out;
+    EXPECT_TRUE(contains(listed.out, "compose:" + project + "\t" + project + "\t02:00:00:00:A0:03\tdown"))
+        << listed.out;
 #if !defined(_WIN32)
     EXPECT_TRUE(contains(listed.out, "docker:" + fixed + "\t" + fixed + "\t")) << listed.out;
     EXPECT_FALSE(plain_mac.empty());
@@ -738,6 +778,10 @@ TEST_F(Programs, DockerEngine)
     send("02:00:00:00:A0:03", "shutdown");
     EXPECT_EQ(wait_state(app, "exited"), "exited");
     EXPECT_EQ(wait_state(db, "exited"), "exited");
+    // After down the stack is still a target and starts again (COMP-3).
+    EXPECT_EQ(compose({"down"}).exit_code, 0);
+    send("02:00:00:00:A0:03", "start");
+    EXPECT_EQ(wait_state(app, "running"), "running");
     if (!plain_mac.empty()) {
         send(plain_mac, "shutdown-now");
         EXPECT_EQ(wait_state(plain, "exited"), "exited");
@@ -754,6 +798,7 @@ TEST_F(Programs, DockerEngine)
     EXPECT_TRUE(has_line(log, {"state_unchanged", "target=docker:" + labeled, "action=reset"})) << log;
     EXPECT_TRUE(has_line(log, {"executed", "target=compose:" + project, "action=start"})) << log;
     EXPECT_TRUE(has_line(log, {"executed", "target=compose:" + project, "action=shutdown"})) << log;
+    EXPECT_EQ(count_lines(log, {"executed", "target=compose:" + project, "action=start"}), 2U) << log;
     EXPECT_TRUE(has_line(log, {"mac_conflict", "mac=" + conflict})) << log;
 
     // A container created again under its name keeps its grant (TGT-2); removed, it is missing (TGT-4).

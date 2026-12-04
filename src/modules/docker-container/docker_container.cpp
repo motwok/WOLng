@@ -14,8 +14,7 @@ std::unique_ptr<Module> make_docker_container_module(ModuleHost& host)
                 return nullptr;
             }
             return native_platform("docker", c.docker_enabled, c.docker_timeout,
-                                   std::make_shared<DockerBackend>(make_docker_transport(c.docker_socket), false),
-                                   host);
+                                   std::make_shared<DockerBackend>(make_docker_transport(c.docker_socket)), host);
         },
         [](const ServiceConfig& c) {
             return std::to_string(c.docker_enabled ? *c.docker_enabled : 2) + "|" + c.docker_socket + "|" +
