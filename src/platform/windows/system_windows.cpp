@@ -4,6 +4,7 @@
 #include "platform/host_hooks.hpp"
 #include "platform/windows/api.hpp"
 #include "platform/windows/host_windows.hpp"
+#include "platform/windows/module_loader.hpp"
 #include "platform/windows/registry_store.hpp"
 #include "platform/windows/translator_windows.hpp"
 
@@ -194,6 +195,24 @@ std::unique_ptr<ServiceStore> make_service_store(const std::string&)
     }
     return std::make_unique<RegistryStore>(HKEY_LOCAL_MACHINE, L"SOFTWARE\\WOLng",
                                            std::vector<std::wstring>{administrators_sid(), system_sid()});
+}
+
+std::unique_ptr<ModuleLoader> make_module_loader()
+{
+    std::vector<std::wstring> trusted{administrators_sid(), system_sid(), trusted_installer_sid()};
+#if defined(WOLNG_TEST_HOOKS)
+    if (const char* dir = std::getenv("WOLNG_TEST_MODULE_DIR")) {
+        trusted.push_back(current_user_sid());
+        return std::make_unique<WindowsModuleLoader>(dir, std::move(trusted));
+    }
+#endif
+    std::string base = "C:\\Program Files";
+    wchar_t* path = nullptr;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_ProgramFiles, 0, nullptr, &path))) {
+        base = to_utf8(path);
+    }
+    CoTaskMemFree(path);
+    return std::make_unique<WindowsModuleLoader>(base + "\\WOLng\\modules", std::move(trusted));
 }
 
 std::unique_ptr<HostControl> make_host_control(EventLoop& loop, ProcessRunner&, Logger& log)

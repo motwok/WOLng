@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 
+#include <dirent.h>
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <grp.h>
 #include <ifaddrs.h>
@@ -67,6 +69,11 @@ struct PosixApi {
     WOLNG_API_FN(getpwnam_r);
     WOLNG_API_FN(getgrouplist);
     WOLNG_API_FN(access);
+    WOLNG_API_FN(opendir);
+    WOLNG_API_FN(readdir);
+    WOLNG_API_FN(closedir);
+    WOLNG_API_FN(dlopen);
+    WOLNG_API_FN(dlsym);
 };
 
 PosixApi& posix_api();

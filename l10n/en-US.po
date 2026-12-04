@@ -244,3 +244,18 @@ msgstr "Secret {1} does not exist."
 
 msgid "msg_section_unused"
 msgstr "Not used, the module is not installed: [{1}]"
+
+msgid "err_module_load"
+msgstr "{1} cannot be loaded: {2}"
+
+msgid "err_module_entry"
+msgstr "{1} is not a WOLng module (wolng_module_entry is missing)."
+
+msgid "err_module_abi"
+msgstr "{1} has module interface {2}; wolngd needs {3}."
+
+msgid "err_module_release"
+msgstr "{1} is from release {2}; wolngd is {3}."
+
+msgid "err_module_duplicate"
+msgstr "{1}: a module named {2} is already loaded."

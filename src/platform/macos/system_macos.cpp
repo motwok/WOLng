@@ -4,6 +4,7 @@
 #include "platform/posix/api.hpp"
 #include "platform/posix/file_store.hpp"
 #include "platform/posix/loop.hpp"
+#include "platform/posix/module_loader.hpp"
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <os/log.h>
@@ -92,6 +93,16 @@ std::unique_ptr<ServiceStore> make_service_store(const std::string& config_file)
     }
 #endif
     return std::make_unique<FileStore>("/Library/Application Support/WOLng", config_file, 0);
+}
+
+std::unique_ptr<ModuleLoader> make_module_loader()
+{
+#if defined(WOLNG_TEST_HOOKS)
+    if (const char* dir = std::getenv("WOLNG_TEST_MODULE_DIR")) {
+        return std::make_unique<PosixModuleLoader>(dir, posix_api().geteuid(), "libwolng-", ".dylib");
+    }
+#endif
+    return std::make_unique<PosixModuleLoader>("/usr/local/lib/wolng/modules", 0, "libwolng-", ".dylib");
 }
 
 std::unique_ptr<HostControl> make_host_control(EventLoop& loop, ProcessRunner& runner, Logger& log)

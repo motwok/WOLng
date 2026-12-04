@@ -7,6 +7,7 @@
 #include "core/secret.hpp"
 #include "core/verify.hpp"
 #include "platform/platform.hpp"
+#include "version.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -123,12 +124,26 @@ public:
 
 using ModuleFactory = std::function<std::unique_ptr<Module>(ModuleHost& host)>;
 
-// The only exported symbol of a module binary (LOAD-3).
+// What wolng_module_entry, the only exported symbol of a module binary, returns (LOAD-3).
 struct ModuleEntry {
     std::uint32_t abi;
     const char* release; // must equal the release of wolngd
-    Module* (*create)(ModuleHost& host);
-    void (*destroy)(Module* module);
+    const char* name;
+    std::unique_ptr<Module> (*create)(ModuleHost& host);
 };
 
 } // namespace wolng
+
+#if defined(_WIN32)
+#define WOLNG_MODULE_EXPORT __declspec(dllexport)
+#else
+#define WOLNG_MODULE_EXPORT __attribute__((visibility("default")))
+#endif
+
+// Defines the entry of a module binary.
+#define WOLNG_MODULE(module_name, factory)                                                                             \
+    extern "C" WOLNG_MODULE_EXPORT const ::wolng::ModuleEntry* wolng_module_entry()                                    \
+    {                                                                                                                  \
+        static const ::wolng::ModuleEntry entry{::wolng::module_abi, ::wolng::version_string, module_name, factory};   \
+        return &entry;                                                                                                 \
+    }

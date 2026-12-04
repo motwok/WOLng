@@ -76,4 +76,7 @@ bool valid_secret_name(std::string_view name);
 SecretsLoad load_secrets(const IniDocument& document);
 IniDocument secrets_document(const SecretMap& secrets);
 
+// otpauth URI of a generated key (KEY-3).
+std::string otpauth_uri(const std::string& host, std::uint32_t keyid, const std::string& base32);
+
 } // namespace wolng

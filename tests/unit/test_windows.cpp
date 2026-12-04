@@ -7,6 +7,7 @@
 #include "platform/windows/api.hpp"
 #include "platform/windows/host_windows.hpp"
 #include "platform/windows/loop_windows.hpp"
+#include "platform/windows/module_loader.hpp"
 #include "platform/windows/process_windows.hpp"
 #include "platform/windows/registry_store.hpp"
 #include "platform/windows/translator_windows.hpp"
@@ -844,6 +845,52 @@ TEST_F(Win, PrivateFile)
     api = saved;
     api.OpenProcessToken = [](HANDLE, DWORD, PHANDLE) -> BOOL { return FALSE; };
     EXPECT_FALSE(write_private_file(path + "4", "x"));
+}
+
+TEST_F(Win, ModuleLoader)
+{
+    const auto module = std::filesystem::path(WOLNG_TEST_MODULE).make_preferred();
+    const auto noentry = std::filesystem::path(WOLNG_TEST_MODULE_NOENTRY).make_preferred().string();
+    const auto folder = module.parent_path().string();
+    WindowsModuleLoader loader(folder, {administrators_sid(), system_sid(), current_user_sid()});
+    EXPECT_EQ(loader.directory(), folder);
+    const auto files = loader.files();
+    ASSERT_TRUE(files);
+    EXPECT_NE(std::find(files->begin(), files->end(), module.string()), files->end());
+    EXPECT_NE(std::find(files->begin(), files->end(), noentry), files->end());
+
+    const auto entry = loader.load(module.string());
+    ASSERT_TRUE(entry);
+    const auto* e = reinterpret_cast<const ModuleEntry* (*)()>(*entry)();
+    EXPECT_STREQ(e->name, "test");
+    FakeModuleHost host;
+    EXPECT_EQ(e->create(host)->name(), "test");
+    EXPECT_EQ(loader.load(noentry).error().id, "err_module_entry");
+    EXPECT_EQ(loader.load(folder + "\\none.dll").error().id, "err_module_load");
+
+    EXPECT_TRUE(loader.check_trust(folder + "\\none"));
+    const auto temp = std::filesystem::temp_directory_path().string();
+    EXPECT_TRUE(loader.check_trust(temp));
+    WindowsModuleLoader strict(folder + "\\none", {system_sid()});
+    EXPECT_EQ(strict.check_trust(temp).error().id, "err_not_trusted");
+    ASSERT_TRUE(strict.files());
+    EXPECT_TRUE(strict.files()->empty());
+
+    auto& api = win_api();
+    api.GetNamedSecurityInfoW = [](LPCWSTR, SE_OBJECT_TYPE, SECURITY_INFORMATION, PSID*, PSID*, PACL*, PACL*,
+                                   PSECURITY_DESCRIPTOR*) -> DWORD { return ERROR_ACCESS_DENIED; };
+    EXPECT_EQ(loader.check_trust(folder).error().id, "err_file");
+    api.FindFirstFileW = [](LPCWSTR, LPWIN32_FIND_DATAW) -> HANDLE {
+        SetLastError(ERROR_ACCESS_DENIED);
+        return INVALID_HANDLE_VALUE;
+    };
+    EXPECT_EQ(loader.files().error().id, "err_file");
+    api = saved;
+
+    _putenv_s("WOLNG_TEST_MODULE_DIR", folder.c_str());
+    EXPECT_EQ(make_module_loader()->directory(), folder);
+    _putenv_s("WOLNG_TEST_MODULE_DIR", "");
+    EXPECT_TRUE(make_module_loader()->directory().ends_with("\\WOLng\\modules"));
 }
 
 #endif

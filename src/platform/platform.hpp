@@ -204,4 +204,20 @@ bool is_admin();
 
 std::string host_name();
 
+// Module binaries in their folder (LOAD-1, LOAD-2, LOAD-6).
+class ModuleLoader {
+public:
+    using Entry = void (*)();
+    virtual ~ModuleLoader() = default;
+    virtual const std::string& directory() const = 0;
+    // Owner and write access of the folder or a file (LOAD-2); a missing path is fine.
+    virtual Status check_trust(const std::string& path) = 0;
+    // Module files of the folder, sorted; none without the folder.
+    virtual Expected<std::vector<std::string>> files() = 0;
+    // wolng_module_entry of a file: err_module_load, err_module_entry. Loaded files stay loaded.
+    virtual Expected<Entry> load(const std::string& path) = 0;
+};
+
+std::unique_ptr<ModuleLoader> make_module_loader();
+
 } // namespace wolng

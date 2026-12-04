@@ -14,6 +14,7 @@ constexpr std::pair<std::string_view, std::uint32_t> event_ids[] = {
     {"config_reloaded", 1101}, {"not_trusted", 1102},       {"section_unused", 1103},
     {"listen_failed", 1200},   {"listen_changed", 1201},    {"platform_unavailable", 1300},
     {"cache_loaded", 1301},    {"mac_conflict", 1302},      {"cache_bad_line", 1303},
+    {"module_loaded", 1400},   {"module_skipped", 1401},    {"module_dir_insecure", 1402},
     {"executed", 2000},        {"discarded", 2001},         {"ambiguous", 2002},
     {"rate_limited", 2003},    {"state_unchanged", 2004},   {"command_output", 2005},
     {"action_failed", 2100},   {"pending_scheduled", 2101}, {"pending_canceled", 2102},
