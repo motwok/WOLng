@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #if defined(__linux__)
 
-#include "libvirt/libvirt_backend.hpp"
+#include "modules/libvirt/libvirt_backend.hpp"
 #include "unit/fakes.hpp"
 
 #include <gtest/gtest.h>
@@ -305,24 +305,18 @@ TEST_F(Libvirt, TestDriver)
 
 TEST(LibvirtPlatforms, Factory)
 {
-    FakeLoop loop;
-    CaptureSink sink;
-    Logger log(sink);
-    class NoRunner : public ProcessRunner {
-        void run(const std::vector<std::string>&, std::chrono::seconds, std::function<void(ProcessResult)>) override {}
-        void run_as(const std::string&, const std::vector<std::string>&, std::chrono::seconds,
-                    std::function<void(ProcessResult)>) override
-        {
-        }
-    } runner;
-    const PlatformDeps deps{loop, runner, log, thread_worker()};
+    FakeModuleHost host;
+    auto module = make_libvirt_module(host);
+    EXPECT_EQ(module->name(), "libvirt");
     ServiceConfig c = default_config();
-    const auto on = libvirt_platforms(c, deps);
-    ASSERT_EQ(on.size(), 1U);
-    EXPECT_EQ(on[0]->name(), "libvirt");
-    EXPECT_FALSE(on[0]->named());
     c.libvirt_enabled = false;
-    EXPECT_TRUE(libvirt_platforms(c, deps).empty());
+    module->configure(c);
+    EXPECT_FALSE(module->supports(Target{}, Action::start, true));
+    host.inline_worker.hold = true;
+    c.libvirt_enabled = true;
+    module->configure(c);
+    EXPECT_TRUE(module->supports(Target{}, Action::start, true));
+    module->stop();
 }
 
 #endif

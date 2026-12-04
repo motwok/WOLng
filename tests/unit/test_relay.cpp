@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-#include "relay/relay.hpp"
+#include "modules/relay/relay.hpp"
 #include "unit/fakes.hpp"
 
 #include <gtest/gtest.h>
@@ -66,9 +66,9 @@ public:
     bool fail = false;
 };
 
-class Context : public ReceiverContext {
+class RelayHost : public FakeModuleHost {
 public:
-    explicit Context(Logger& log, EventLoop& loop) : log_(log), loop_(loop) {}
+    EventLoop& loop() override { return thread_loop; }
     std::optional<VerifyResult> check(const Datagram&, const Packet& p, const std::string& id, Event& e) override
     {
         checked.push_back(id);
@@ -82,30 +82,15 @@ public:
         r.with_totp = true;
         return r;
     }
-    Logger& log() override { return log_; }
-    EventLoop& loop() override { return loop_; }
-    const std::vector<NetInterface>& interfaces() const override { return nics; }
-    const ServiceConfig& config() const override { return config_; }
-    const std::set<Mac>& host_macs() const override { return host_macs_; }
-
-    std::vector<std::string> checked;
-    bool reject = false;
-    Action action = Action::start;
-    std::vector<NetInterface> nics;
-
-private:
-    Logger& log_;
-    EventLoop& loop_;
-    ServiceConfig config_;
-    std::set<Mac> host_macs_;
+    ThreadLoop thread_loop;
 };
 
 struct RelayTest : ::testing::Test {
-    FakeClock clock;
-    ThreadLoop loop;
-    CaptureSink sink;
-    Logger log{sink, Level::debug};
-    Context context{log, loop};
+    RelayHost host;
+    CaptureSink& sink = host.sink;
+    FakeClock& clock = host.fake_clock;
+    ThreadLoop& loop = host.thread_loop;
+    RelayHost& context = host;
     FakeSender* sender = nullptr;
     std::unique_ptr<Relay> relay;
 
@@ -113,19 +98,16 @@ struct RelayTest : ::testing::Test {
     {
         auto s = std::make_unique<FakeSender>();
         sender = s.get();
-        relay = std::make_unique<Relay>(
-            loop, std::move(s),
-            [](const std::string& host) -> Expected<IpAddress> {
-                if (host == "relay.example") {
-                    return ipv4(10, 9, 9, 9);
-                }
-                return make_error("err_resolve", {host, "unknown"});
-            },
-            clock, nullptr);
+        relay = std::make_unique<Relay>(host, std::move(s), [](const std::string& name) -> Expected<IpAddress> {
+            if (name == "relay.example") {
+                return ipv4(10, 9, 9, 9);
+            }
+            return make_error("err_resolve", {name, "unknown"});
+        });
         const auto parsed = parse_ini(text, "c");
-        const auto loaded = load_config(parsed.document, ProgramKind::relay);
+        const auto loaded = load_config(parsed.document, all_modules());
         EXPECT_TRUE(loaded.errors.empty());
-        relay->configure(loaded.config, context);
+        relay->configure(loaded.config);
     }
 
     void handle(std::vector<std::uint8_t> payload, IpAddress src = ipv4(10, 0, 0, 1), std::uint16_t port = 4000)
@@ -136,7 +118,7 @@ struct RelayTest : ::testing::Test {
         d.source_port = port;
         const auto parse = parse_packet(d.payload);
         Event e{"discarded", Level::info, {}};
-        relay->handle(d, parse, e, context);
+        relay->handle(d, parse, e);
     }
 
     static std::vector<std::uint8_t> packet(std::optional<Password> pw, Mac m = mac)
@@ -281,4 +263,48 @@ TEST_F(RelayTest, HostnamesAndSendFailures)
     handle(packet(std::nullopt, Mac{2, 0, 0, 0, 0, 0x22}));
     relay.reset();
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
+}
+
+TEST_F(RelayTest, ClaimsAndModuleCalls)
+{
+    make("[relay]\nforward = 1.1.1.1:9\nforward_unknown = no\nprotect_mode = include\nprotect = 02:00:00:00:00:07\n"
+         "[mac 02:00:00:00:00:08]\nstrip_password = yes\n[mac 02:00:00:00:00:09]\nshutdown_delay = 5\n"
+         "[mac 02:00:00:00:00:0a]\nforward = 2.2.2.2:9\n");
+    EXPECT_EQ(relay->name(), "relay");
+    const auto c = relay->claims(mac);
+    ASSERT_TRUE(c);
+    EXPECT_TRUE(c->raw);
+    EXPECT_EQ(c->target, (Target{"02:00:00:00:00:07", "02:00:00:00:00:07", {mac}}));
+    EXPECT_TRUE(relay->claims(Mac{2, 0, 0, 0, 0, 8}));
+    EXPECT_FALSE(relay->claims(Mac{2, 0, 0, 0, 0, 9})); // delays only (RL-2)
+    EXPECT_TRUE(relay->claims(Mac{2, 0, 0, 0, 0, 10}));
+    EXPECT_FALSE(relay->claims(Mac{2, 0, 0, 0, 0, 11}));
+
+    std::vector<std::optional<Claim>> asked;
+    relay->ask(Mac{2, 0, 0, 0, 0, 9}, [&](std::optional<Claim> a) { asked.push_back(a); });
+    relay->ask(Mac{2, 0, 0, 0, 0, 11}, [&](std::optional<Claim> a) { asked.push_back(a); });
+    ASSERT_EQ(asked.size(), 2U);
+    EXPECT_TRUE(asked[0]);
+    EXPECT_FALSE(asked[1]);
+
+    EXPECT_TRUE(relay->supports(c->target, Action::stop, false));
+    std::optional<Outcome> outcome;
+    relay->perform(c->target, mac, Request{}, [&](Outcome o) { outcome = o; });
+    EXPECT_EQ(outcome->error->id, "err_raw_module");
+    std::optional<Expected<std::vector<Target>>> list;
+    relay->list([&](Expected<std::vector<Target>> l) { list = l; });
+    EXPECT_TRUE((*list)->empty());
+    std::string state;
+    relay->state(c->target, [&](Expected<std::string> s) { state = *s; });
+    EXPECT_EQ(state, "-");
+
+    make("[relay]\nforward_unknown = yes\n");
+    relay->ask(Mac{2, 0, 0, 0, 0, 11}, [&](std::optional<Claim> a) { asked.push_back(a); });
+    EXPECT_FALSE(asked.back()); // nowhere to forward
+}
+
+TEST(RelayModule, Factory)
+{
+    FakeModuleHost host;
+    EXPECT_EQ(make_relay_module(host)->name(), "relay");
 }

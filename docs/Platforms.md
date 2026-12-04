@@ -1,31 +1,34 @@
 # Platforms
 
-`wolng-vmd` controls machines on several platforms at the same time:
+`wolngd` controls machines on several platforms at the same time, one module per platform:
 
-| Platform | Runs on | Targets |
-|---|---|---|
-| `hyperv` | Windows | Hyper-V VMs |
-| `libvirt` | Linux | libvirt domains (KVM/QEMU and other libvirt drivers) |
-| `docker` | all | Docker containers |
-| `compose` | all | Docker Compose stacks |
-| your own profile | all | whatever your commands control |
+| Module | Platform in the target ID | Runs on | Targets |
+|---|---|---|---|
+| `hyperv` | `hyperv` | Windows | Hyper-V VMs |
+| `libvirt` | `libvirt` | Linux | libvirt domains (KVM/QEMU and other libvirt drivers) |
+| `docker-container` | `docker` | all | Docker containers |
+| `docker-compose` | `compose` | all | Docker Compose stacks |
+| your own profile | the profile name | all | whatever your commands control |
 
-A packet names a MAC; the service looks it up in the machine lists of all platforms and in the MACs of
-its host. A MAC that belongs to more than one target is logged as `mac_conflict` when the lists are
-loaded, and packets for it are dropped (`ambiguous_target`).
+A packet names a MAC; the service asks all modules, and the host, whether the MAC is theirs. A MAC that
+belongs to more than one target goes to the module with the highest
+[priority](Configuration.md#modules-and-priority), and `mac_conflict` is logged.
 
-A platform that is not available (Hyper-V not installed, no libvirt library, Docker not running, the
+A module that is not available (Hyper-V not installed, no libvirt library, Docker not running, the
 program of a profile missing) is logged as `platform_unavailable`; everything else keeps working.
-`machine list` shows every platform with `ok` or `unavailable` and the reason, then every machine:
+`target scan` shows every module with `ok` or `unavailable` and the reason, then every target:
 
 ```
-$ sudo wolng-vmd machine list
+$ sudo wolngd target scan
+host	ok
+relay	ok
+docker-container	ok
+docker-compose	ok
 libvirt	ok
-docker	ok
-compose	ok
-libvirt:0f1e2d3c-…	web01	52:54:00:12:34:56	running
+host	server01	52:54:00:AA:BB:01	-
 docker:pihole	pihole	02:42:AC:11:00:05	running
 compose:nextcloud	nextcloud	02:00:00:00:10:01	exited
+libvirt:0f1e2d3c-…	web01	52:54:00:12:34:56	running
 ```
 
 The packet only has to reach the service: send it to the address of the service host, or as broadcast
@@ -33,7 +36,7 @@ into its network. The MAC in the packet only selects the target.
 
 ## Hyper-V
 
-- Needs the Hyper-V role. The service runs as LocalSystem; `wolng-vmd machine list` needs an elevated
+- Needs the Hyper-V role. The service runs as LocalSystem; `wolngd target scan` needs an elevated
   prompt or membership in *Hyper-V Administrators*.
 - Target ID: `hyperv:<VM ID>` (the GUID of `Get-VM | Select Name, Id`). MACs: all network adapters of the
   VM, static or dynamic. Hyper-V assigns a dynamic MAC only at the first start; until then the VM cannot
@@ -45,8 +48,8 @@ into its network. The MAC in the packet only selects the target.
 
 ## libvirt
 
-- Needs the libvirt library 8.0 or newer (`libvirt0` or `libvirt-libs`); `wolng-vmd` loads it when it
-  starts and works without it for the other platforms.
+- Needs the libvirt library 8.0 or newer (`libvirt0` or `libvirt-libs`); `wolngd` loads it when it
+  starts and works without it for the other modules.
 - Connection: `[libvirt] uri`, default `qemu:///system`.
 - Target ID: `libvirt:<domain UUID>`. MACs: the `<mac address=…>` of every `<interface>` of the domain.
 - `start` starts a shut-off or crashed domain. `shutdown` and `shutdown-now` send an ACPI shutdown (the
@@ -54,7 +57,7 @@ into its network. The MAC in the packet only selects the target.
 
 ## Docker
 
-Both programs use the Docker Engine API on `[docker] socket` (no Docker CLI needed).
+Both Docker modules use the Docker Engine API on `[docker] socket` (no Docker CLI needed).
 
 ### Containers
 
@@ -100,7 +103,7 @@ services:
 
 ### Docker Desktop
 
-Docker Desktop runs only while a user is logged in and has started it; otherwise the platform is
+Docker Desktop runs only while a user is logged in and has started it; otherwise the modules are
 unavailable until it runs again.
 
 - Windows: the default `\\.\pipe\docker_engine` reaches Docker Desktop.
@@ -108,14 +111,15 @@ unavailable until it runs again.
   service at the socket of the user:
 
   ```bash
-  sudo wolng-vmd config set docker socket /Users/<name>/.docker/run/docker.sock
+  sudo wolngd config set docker socket /Users/<name>/.docker/run/docker.sock
   ```
 
 ## Own profiles
 
 A profile turns commands into a platform: for VirtualBox, other hypervisors or your own scripts. The
-profile name is the platform name in the target ID; `hyperv`, `libvirt`, `docker` and `compose` are
-reserved.
+profile name is the platform name in the target ID and its name in `[priority]` (default 40); the names
+of modules and platforms (`host`, `relay`, `hyperv`, `libvirt`, `docker`, `compose`, `docker-container`,
+`docker-compose`, …) are reserved.
 
 | Key | Meaning |
 |---|---|
@@ -124,7 +128,7 @@ reserved.
 | `start`, `shutdown`, `shutdown_now`, `stop`, `reset`, `restart` | command per action; a missing one means the action is not supported |
 | `running_states` | states printed by `status` that mean "running"; list, default `running` |
 | `timeout` | seconds a command may run, default 60 |
-| `run_as` | `wolng-vmd` only: user to run the commands as, with their groups and `HOME`; default root |
+| `run_as` | Linux and macOS only: user to run the commands as, with their groups and `HOME`; default root |
 
 - A command is a program and its arguments, separated by spaces; `"…"` groups, `\"` and `\\` escape
   inside. No shell is involved: pipes, `$VAR` or `*` need a script.
@@ -171,8 +175,8 @@ stop = VBoxManage controlvm {id} poweroff
 reset = VBoxManage controlvm {id} reset
 ```
 
-Targets are then `vbox:<uuid>`, for example `sudo wolng-vmd target grant vbox:<uuid> 1`, or by name:
-`sudo wolng-vmd target grant "My VM" 1`.
+Targets are then `vbox:<uuid>`, for example `sudo wolngd target grant vbox:<uuid> 1`, or by name:
+`sudo wolngd target grant "My VM" 1`.
 
 On Windows a profile works the same way, without `run_as`; scripts run through their
 interpreter, for example `list = powershell -NoProfile -File C:\Scripts\list.ps1`.

@@ -111,7 +111,7 @@ public:
 
 std::unique_ptr<NetworkMonitor> make_network_monitor();
 
-// Configuration, grants and keys of a service (CFG-1) with trust check (SEC-2) and change watch (CFG-6).
+// Configuration, grants, keys and secrets of wolngd (CFG-1) with trust check (SEC-2) and change watch (CFG-6).
 class ServiceStore {
 public:
     virtual ~ServiceStore() = default;
@@ -119,13 +119,17 @@ public:
     virtual Status check_trust() = 0;
     // Missing data reads as an empty document; syntax errors are in IniParse::errors.
     virtual Expected<IniParse> read_config() = 0;
+    // key: the type; name: the key (differs for any_key sections).
     virtual Status set_config(const SectionInfo& section, const std::string& arg, const KeyInfo& key,
-                              const std::vector<std::string>& values) = 0;
+                              const std::string& name, const std::vector<std::string>& values) = 0;
     virtual Expected<IniParse> read_targets() = 0;
     virtual Status write_targets(const TargetMap& targets) = 0;
     // Secrets come back as Base32 values; callers wipe the document after parsing.
     virtual Expected<IniParse> read_keys() = 0;
     virtual Status write_keys(const KeyMap& keys) = 0;
+    // Secrets of the modules (KEY-6); callers wipe the document after parsing.
+    virtual Expected<IniParse> read_secrets() = 0;
+    virtual Status write_secrets(const SecretMap& secrets) = 0;
     virtual Status watch(EventLoop& loop, std::function<void()> on_change) = 0;
 };
 
@@ -165,7 +169,7 @@ public:
 std::unique_ptr<ProcessRunner> make_process_runner(EventLoop& loop);
 
 // Program store of the OS (CFG-1); config_file replaces the configuration file (run -config, Linux/macOS).
-std::unique_ptr<ServiceStore> make_service_store(ProgramKind kind, const std::string& config_file = {});
+std::unique_ptr<ServiceStore> make_service_store(const std::string& config_file = {});
 
 // Real host control, or in WOLNG_TEST_HOOKS builds one that only logs (TST-2).
 std::unique_ptr<HostControl> make_host_control(EventLoop& loop, ProcessRunner& runner, Logger& log);
@@ -184,13 +188,13 @@ public:
 };
 
 // Windows: runs body inside the service control dispatcher (CLI-6); elsewhere directly.
-int run_service(ProgramKind kind, const std::function<int(ServiceHost&)>& body);
+int run_service(const std::function<int(ServiceHost&)>& body);
 
 // "<time> <level> <event> key=value ..." on stderr (LOG-1, run).
 std::unique_ptr<LogSink> make_console_sink();
 
 // Event log / journald / unified log (LOG-1, service).
-std::unique_ptr<LogSink> make_service_sink(ProgramKind kind);
+std::unique_ptr<LogSink> make_service_sink();
 
 // Catalog of the user's (service: system's) language (L10N-2).
 std::unique_ptr<Translator> make_translator();

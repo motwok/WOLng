@@ -23,10 +23,7 @@ public:
 
 class UnifiedLogSink final : public LogSink {
 public:
-    explicit UnifiedLogSink(ProgramKind kind)
-        : log_(os_log_create("de.mo2000.wolng", std::string(program_name(kind)).c_str()))
-    {
-    }
+    UnifiedLogSink() : log_(os_log_create("de.mo2000.wolng", std::string(daemon_name).c_str())) {}
 
     void write(const Event& event) override
     {
@@ -87,14 +84,14 @@ private:
 
 } // namespace
 
-std::unique_ptr<ServiceStore> make_service_store(ProgramKind kind, const std::string& config_file)
+std::unique_ptr<ServiceStore> make_service_store(const std::string& config_file)
 {
 #if defined(WOLNG_TEST_HOOKS)
     if (const char* root = std::getenv("WOLNG_TEST_ROOT")) {
-        return std::make_unique<FileStore>(root, kind, config_file, posix_api().geteuid());
+        return std::make_unique<FileStore>(root, config_file, posix_api().geteuid());
     }
 #endif
-    return std::make_unique<FileStore>("/Library/Application Support/WOLng", kind, config_file, 0);
+    return std::make_unique<FileStore>("/Library/Application Support/WOLng", config_file, 0);
 }
 
 std::unique_ptr<HostControl> make_host_control(EventLoop& loop, ProcessRunner& runner, Logger& log)
@@ -120,15 +117,15 @@ Status install_stop_handlers(EventLoop& loop, std::function<void()> on_stop, std
         });
 }
 
-int run_service(ProgramKind, const std::function<int(ServiceHost&)>& body)
+int run_service(const std::function<int(ServiceHost&)>& body)
 {
     LaunchdHost host;
     return body(host);
 }
 
-std::unique_ptr<LogSink> make_service_sink(ProgramKind kind)
+std::unique_ptr<LogSink> make_service_sink()
 {
-    return std::make_unique<UnifiedLogSink>(kind);
+    return std::make_unique<UnifiedLogSink>();
 }
 
 std::unique_ptr<Translator> make_translator()

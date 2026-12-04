@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Builds the Windows packages (PKG-1) from release programs: one MSI per service, the sender MSI and the
+# Builds the Windows packages (PKG-1) from release programs: the service MSI, the sender MSI and the
 # portable sender ZIP. Usage: build-windows.ps1 -BinDir <dir> -Version X.Y.Z -Arch x64|arm64 -OutDir <dir>
 param(
     [Parameter(Mandatory)] [string] $BinDir,
@@ -29,15 +29,9 @@ try {
     }
 
     $services = @(
-        @{ Program = 'wolng-vmd'; Service = 'WOLngVM'; Title = 'WOLng VM service'
-           Description = 'Starts and stops Hyper-V VMs, Docker containers and this host on WOLng packets.'
-           UpgradeCode = '575B77F2-E716-44D7-9454-7EEE4772F11A' },
-        @{ Program = 'wolng-relay'; Service = 'WOLngRelay'; Title = 'WOLng relay'
-           Description = 'Forwards WOLng packets to other networks.'
-           UpgradeCode = '5C155CCF-D71F-4D2B-A1EB-A2F7B40F0CD9' },
-        @{ Program = 'wolng-hostd'; Service = 'WOLngHost'; Title = 'WOLng host service'
-           Description = 'Shuts down and restarts this host on WOLng packets.'
-           UpgradeCode = 'E055F461-6B85-444A-8EA4-58F5092E6304' }
+        @{ Program = 'wolngd'; Service = 'WOLng'; Title = 'WOLng service'
+           Description = 'Starts and stops this host, Hyper-V VMs and Docker containers and forwards WOLng packets.'
+           UpgradeCode = '575B77F2-E716-44D7-9454-7EEE4772F11A' }
     )
     foreach ($s in $services) {
         Invoke-Wix "$here\service.wxs" "$OutDir\$($s.Program)-$Version-$Arch.msi" @(

@@ -117,3 +117,16 @@ TEST(Keys, TargetErrors)
         ids, (std::vector<std::string>{"err_store_bad_section", "err_store_bad_section", "err_store_bad_value",
                                        "err_store_bad_value", "err_store_unknown_key", "err_store_duplicate_section"}));
 }
+
+TEST(Keys, SecretErrors)
+{
+    const auto r = load_secrets(doc("[key 1]\n[secret a]\nvalue = x\n[secret a]\nvalue = y\n"
+                                    "[secret b]\nother = 1\n[secret c]\nvalue = z\n"));
+    std::vector<std::string> ids;
+    for (const auto& e : r.errors) {
+        ids.push_back(e.id);
+    }
+    EXPECT_EQ(ids, (std::vector<std::string>{"err_store_bad_section", "err_store_duplicate_section",
+                                             "err_store_unknown_key", "err_store_missing_secret"}));
+    EXPECT_EQ(r.secrets.size(), 2U);
+}

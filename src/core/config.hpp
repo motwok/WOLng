@@ -9,20 +9,25 @@
 #include "core/profile.hpp"
 
 #include <cstdint>
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace wolng {
 
-// hyperv and vmd: wolng-vmd on Windows and on Linux/macOS.
-enum class ProgramKind : std::uint8_t { hyperv, vmd, relay, hostd };
+// The service of all modules (E-88).
+inline constexpr std::string_view daemon_name = "wolngd";
 
-std::string_view program_name(ProgramKind kind);     // wolng-vmd, ...
-std::string_view service_key_name(ProgramKind kind); // VM, Relay, Host (registry)
-// Relay functions: W3 and, for MACs of no machine, W1/W2 (RL-2, MACH-2).
-bool has_relay(ProgramKind kind);
+// Names of the modules this release knows (MOD-1, MOD-6); loaded ones are a subset.
+using ModuleNames = std::set<std::string, std::less<>>;
+const std::vector<std::string_view>& release_modules();
+// All modules of the release, e.g. for tests and config check without a running service.
+ModuleNames all_modules();
+// Default priority (MOD-2); profiles have the one of "command".
+std::uint32_t default_priority(std::string_view module);
 
 enum class KeyType : std::uint8_t { boolean, uinteger, level, listen, mac, forward, protect_mode, text, command };
 
@@ -34,6 +39,7 @@ struct KeyInfo {
     bool list;
     std::uint64_t min;
     std::uint64_t max;
+    std::string_view module; // owner, if not the module(s) of the section
 };
 
 struct SectionInfo {
@@ -41,12 +47,18 @@ struct SectionInfo {
     std::string_view registry_name;
     ArgKind arg;
     std::vector<KeyInfo> keys;
+    std::vector<std::string_view> modules; // owners; empty: the core
+    bool any_key = false;                  // keys are names ([priority]); keys[0] gives the type
 };
 
-// Sections and keys a program accepts (spec 8.2, 8.3).
-const std::vector<SectionInfo>& config_schema(ProgramKind kind);
-const SectionInfo* find_section(ProgramKind kind, std::string_view name);
+// Sections and keys of the release (spec 8.2, 8.3).
+const std::vector<SectionInfo>& config_schema();
+const SectionInfo* find_section(std::string_view name);
+// For any_key sections the template key, whatever the name.
 const KeyInfo* find_key(const SectionInfo& section, std::string_view key);
+// Whether a section or key belongs to a loaded module (MOD-6).
+bool is_loaded(const SectionInfo& section, const ModuleNames& loaded);
+bool is_loaded(const SectionInfo& section, const KeyInfo& key, const ModuleNames& loaded);
 
 // Canonical form of a section argument (MACs canonical, names unchanged); nullopt if invalid.
 std::optional<std::string> canonical_arg(ArgKind kind, std::string_view arg);
@@ -99,10 +111,17 @@ struct ServiceConfig {
     std::string libvirt_uri = "qemu:///system";
     std::uint32_t libvirt_timeout = 60;
     std::optional<bool> docker_enabled;
+    std::optional<bool> compose_enabled;
     std::string docker_socket = default_docker_socket();
     std::uint32_t docker_timeout = 60;
 
+    // [priority]: module or profile name -> 0..1000 (MOD-2)
+    std::map<std::string, std::uint32_t> priority;
+
     const MacSettings* find_mac(const Mac& mac) const;
+    // Effective priority of a module, or of a profile (MOD-2).
+    std::uint32_t priority_of(std::string_view module) const;
+    std::uint32_t profile_priority(std::string_view profile) const;
 };
 
 ServiceConfig default_config();
@@ -110,17 +129,20 @@ ServiceConfig default_config();
 struct ConfigLoad {
     ServiceConfig config;
     std::vector<Error> errors;
+    // Sections and keys of modules that are not loaded: "<section>" or "<section> <key>" (MOD-6).
+    std::vector<std::string> unused;
 };
 
-ConfigLoad load_config(const IniDocument& document, ProgramKind kind);
+ConfigLoad load_config(const IniDocument& document, const ModuleNames& loaded);
 
 // Errors of rules across keys, which config set does not check (protect_mode/protect, profile without list).
 bool is_cross_key_rule(std::string_view error_id);
 
 // Effective configuration with all defaults, as INI (config show).
-std::string format_config(const ServiceConfig& config, ProgramKind kind);
+std::string format_config(const ServiceConfig& config, const ModuleNames& loaded);
 
 // Names of the sections whose effective values differ (config_reloaded).
-std::vector<std::string> changed_sections(const ServiceConfig& before, const ServiceConfig& after, ProgramKind kind);
+std::vector<std::string> changed_sections(const ServiceConfig& before, const ServiceConfig& after,
+                                          const ModuleNames& loaded);
 
 } // namespace wolng

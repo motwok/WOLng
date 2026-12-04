@@ -42,8 +42,8 @@ flowchart LR
 2. The Build workflow runs all tests on every platform; below 100% test coverage it fails.
 3. It takes the next version from Release Drafter and builds every package with that version.
 4. The **smoke test** installs each package on its platform, checks that the programs report the
-   release version and that a packet sent by `wolng` passes through `wolng-relay`. If it fails, there is
-   no release and nothing is published.
+   release version and that a packet sent by `wolng` passes through `wolngd` as relay. If it fails, there
+   is no release and nothing is published.
 5. Only then the release `vX.Y.Z` is published on exactly that commit, with notes generated from the
    merged pull requests and all packages attached. A version never exists without its packages.
 
