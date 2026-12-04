@@ -64,7 +64,7 @@ key IDs may send to it.
 
 | Service | Targets |
 |---|---|
-| `wolng-vmd` | `host` and every machine: `<platform>:<id>`, for example `hyperv:4C4C4544-…`, `libvirt:0f1e…`, `docker:web`, `compose:nextcloud`, `vbox:<uuid>` |
+| `wolng-vmd` | `host`, every machine: `<platform>:<id>`, for example `hyperv:4C4C4544-…`, `libvirt:0f1e…`, `docker:web`, `compose:nextcloud`, `vbox:<uuid>`, and every protected MAC of no machine (see [Relay](#relay)) |
 | `wolng-relay` | `host` and every protected MAC (see [Relay](#relay)) |
 | `wolng-hostd` | `host` |
 
@@ -123,7 +123,7 @@ key IDs may send to it.
 ### mac
 
 `[mac <MAC>]` overrides values for one MAC: `shutdown_delay` and `restart_delay` (all services), and in
-the relay `forward` and `strip_password`.
+`wolng-relay` and `wolng-vmd` `forward` and `strip_password`.
 
 ### machines
 
@@ -154,8 +154,10 @@ the relay `forward` and `strip_password`.
 
 ### relay
 
-`wolng-relay` only. The relay forwards packets into other networks; it never acts on them itself
-(except for its own host).
+`wolng-relay` and `wolng-vmd`. The relay forwards packets into other networks; it never acts on them
+itself (except for its own host). In `wolng-vmd` it gets every MAC that is neither the host nor a machine,
+after the machine lists were reloaded for it; a machine wins over a `[mac …] forward` of its MAC (logged
+as `mac_conflict`). Without `forward` destinations nothing is forwarded.
 
 | Key | Default | Meaning |
 |---|---|---|

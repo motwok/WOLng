@@ -147,7 +147,7 @@ add_library(wolng_machines STATIC
   hyperv/hyperv_backend.cpp
   machines/machines.cpp
   machines/platforms.cpp)
-target_link_libraries(wolng_machines PUBLIC wolng_service nlohmann_json::nlohmann_json)
+target_link_libraries(wolng_machines PUBLIC wolng_relay nlohmann_json::nlohmann_json)
 if(WIN32)
   target_link_libraries(wolng_machines PUBLIC wbemuuid oleaut32)
 endif()

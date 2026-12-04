@@ -387,9 +387,6 @@ private:
             return describe("host");
         }
         const auto mac = parse_mac(input);
-        if (env_.kind == ProgramKind::relay && mac) {
-            return describe(format_mac(*mac));
-        }
         if (env_.list_machines) {
             const auto colon = input.find(':');
             std::vector<TargetInfo> found;
@@ -414,6 +411,10 @@ private:
                 }
                 return make_error("err_target_ambiguous", {input, join(ids, ", ")});
             }
+        }
+        // A MAC of no machine: a relay target (RL-5).
+        if (mac && has_relay(env_.kind)) {
+            return describe(format_mac(*mac));
         }
         return make_error("err_bad_target", {input});
     }
@@ -443,7 +444,6 @@ private:
                     }
                 }
             }
-            return TargetInfo{id, "-", {}, false};
         }
         const auto mac = parse_mac(id);
         if (mac) {

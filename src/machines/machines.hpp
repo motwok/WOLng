@@ -108,10 +108,11 @@ private:
 std::string platform_signature(const ServiceConfig& config);
 
 // Machines of W1/W2 (spec 10, 11a): caches, MAC assignment, pending actions and one queue per machine.
+// MACs of no machine go to the relay, if any (MACH-2).
 class MachineService final : public ReceiverExtension {
 public:
     MachineService(EventLoop& loop, Logger& log, const Clock& clock, const Translator* translator,
-                   PlatformFactory factory);
+                   PlatformFactory factory, std::unique_ptr<ReceiverExtension> relay = nullptr);
     ~MachineService() override;
 
     void configure(const ServiceConfig& config, ReceiverContext& context) override;
@@ -167,12 +168,14 @@ private:
     void run_next(const std::string& id);
     void finished(const Job& job, const Outcome& outcome);
     void discard(Event event, std::string_view reason);
+    void unknown(const Datagram& d, const PacketParse& parse, Event event);
 
     EventLoop& loop_;
     Logger& log_;
     const Clock& clock_;
     const Translator* translator_;
     PlatformFactory factory_;
+    std::unique_ptr<ReceiverExtension> relay_;
     ReceiverContext* context_ = nullptr;
     ServiceConfig config_;
     std::string signature_;

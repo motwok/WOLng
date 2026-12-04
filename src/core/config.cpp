@@ -45,7 +45,7 @@ std::vector<SectionInfo> build_schema(ProgramKind kind)
                     "Mac",
                     ArgKind::mac,
                     {uint_key("shutdown_delay", 0, max_delay), uint_key("restart_delay", 0, max_delay)}};
-    if (kind == ProgramKind::relay) {
+    if (has_relay(kind)) {
         mac.keys.push_back(key("forward", KeyType::forward, true));
         mac.keys.push_back(key("strip_password", KeyType::boolean));
         s.push_back({"relay",
@@ -449,6 +449,11 @@ std::string_view service_key_name(ProgramKind kind)
     return names[static_cast<std::size_t>(kind)];
 }
 
+bool has_relay(ProgramKind kind)
+{
+    return kind != ProgramKind::hostd;
+}
+
 const std::vector<SectionInfo>& config_schema(ProgramKind kind)
 {
     static const std::vector<SectionInfo> schemas[] = {
@@ -556,7 +561,7 @@ std::string format_config(const ServiceConfig& c, ProgramKind kind)
     lines.push_back("restart_delay = " + std::to_string(c.host_restart_delay));
     append_section(out, "host", lines);
 
-    if (kind == ProgramKind::relay) {
+    if (has_relay(kind)) {
         lines.clear();
         for (const auto& f : c.forward) {
             lines.push_back("forward = " + f.text);
