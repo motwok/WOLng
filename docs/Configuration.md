@@ -112,11 +112,12 @@ The target's grant says which key IDs may send to it.
 | `stop` | – | power off |
 | `reset` | – | hard reset |
 | `restart` | restart after `restart_delay` | restart after `restart_delay` |
+| `update` | – | containers and stacks: pull the newest images and recreate |
 
 - During the delay the operating system announces the shutdown of the host ("WOLng: shutdown requested
   by <address>"). A start with a valid code cancels it, also one that was planned some other way.
-- A target has at most one pending action. A new shutdown or restart replaces it; `stop`, `reset` and
-  `shutdown-now` drop it and act at once.
+- A target has at most one pending action. A new shutdown or restart replaces it; `stop`, `reset`,
+  `shutdown-now` and `update` drop it and act at once.
 - Pending actions on machines are kept by the service and lost when it stops; the host's shutdown is
   planned in the operating system and survives a restart of the service.
 - An action that makes no sense in the current state (start of a running VM, stop of a stopped one) is
@@ -172,6 +173,7 @@ For all modules with machines.
 |---|---|---|
 | `enabled` | on | `no` switches the module off: `[docker]` the containers (`docker-container`), `[compose]` the stacks (`docker-compose`) |
 | `timeout` | 120 (Hyper-V), 60 (libvirt, Docker) | seconds an action or the loading of the list may take; `[docker]` for containers and stacks |
+| `update_timeout` (docker) | 600 | seconds `update` may take, for containers and stacks |
 | `uri` (libvirt) | `qemu:///system` | libvirt connection |
 | `socket` (docker) | `/var/run/docker.sock`, Windows `\\.\pipe\docker_engine` | Docker Engine API, for containers and stacks |
 | `stacks` (compose) | none | directory of a stack, one per line; `*` and `?` in the last part match several |

@@ -174,9 +174,9 @@ Error docker_error(const HttpResponse& response)
 
 DockerApi::DockerApi(std::shared_ptr<DockerTransport> transport) : transport_(std::move(transport)) {}
 
-Expected<HttpResponse> DockerApi::request(std::string_view method, const std::string& target)
+Expected<HttpResponse> DockerApi::request(std::string_view method, const std::string& target, const std::string& body)
 {
-    return transport_->request(method, target);
+    return transport_->request(method, target, body);
 }
 
 Expected<std::string> DockerApi::prefix(bool refresh)
@@ -228,6 +228,15 @@ Expected<std::vector<Machine>> DockerBackend::list()
     if (!c) {
         return c.error();
     }
+    {
+        std::lock_guard lock(mutex_);
+        compose_managed_.clear();
+        for (const auto& container : *c) {
+            if (!container.project.empty()) {
+                compose_managed_.insert(container.name);
+            }
+        }
+    }
     return docker_machines(*c);
 }
 
@@ -246,6 +255,9 @@ Outcome DockerBackend::perform(const Machine& machine, Action action)
     if (it == all->end()) {
         return Outcome::failed(make_error("err_docker_missing", {machine.id}));
     }
+    if (action == Action::update) {
+        return update(*p, it->id); // no state check (DK-5)
+    }
     if (!allowed_when(it->running(), action)) {
         return Outcome::unchanged(it->state);
     }
@@ -260,6 +272,12 @@ Outcome DockerBackend::perform(const Machine& machine, Action action)
         return Outcome::unchanged(it->state);
     }
     return Outcome::failed(docker_error(*r));
+}
+
+bool DockerBackend::supports(const Machine& machine, Action action) const
+{
+    std::lock_guard lock(mutex_);
+    return action != Action::update || compose_managed_.count(machine.id) == 0;
 }
 
 Expected<std::string> DockerBackend::state(const Machine& machine)

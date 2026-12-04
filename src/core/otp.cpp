@@ -8,7 +8,7 @@ namespace wolng {
 namespace {
 
 constexpr std::array<std::string_view, action_count> action_names = {
-    "start", "shutdown", "stop", "reset", "restart", "shutdown-now",
+    "start", "shutdown", "stop", "reset", "restart", "shutdown-now", "update",
 };
 
 } // namespace

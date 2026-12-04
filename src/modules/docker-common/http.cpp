@@ -48,13 +48,16 @@ std::optional<Expected<std::string>> dechunk(std::string_view data)
 
 } // namespace
 
-std::string http_request(std::string_view method, std::string_view target)
+std::string http_request(std::string_view method, std::string_view target, std::string_view body)
 {
     std::string out = std::string(method) + " " + std::string(target) + " HTTP/1.1\r\nHost: docker\r\n";
-    if (method == "POST") {
-        out += "Content-Length: 0\r\n";
+    if (!body.empty()) {
+        out += "Content-Type: application/json\r\n";
     }
-    return out + "Connection: close\r\n\r\n";
+    if (method == "POST" || !body.empty()) {
+        out += "Content-Length: " + std::to_string(body.size()) + "\r\n";
+    }
+    return out + "Connection: close\r\n\r\n" + std::string(body);
 }
 
 std::optional<Expected<HttpResponse>> parse_http_response(std::string_view data, bool eof)

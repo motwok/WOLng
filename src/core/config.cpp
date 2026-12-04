@@ -88,7 +88,7 @@ std::vector<SectionInfo> build_schema()
                  "Docker",
                  ArgKind::none,
                  {key("enabled", KeyType::boolean, false, "docker-container"), key("socket", KeyType::text),
-                  uint_key("timeout", 1, max_delay)},
+                  uint_key("timeout", 1, max_delay), uint_key("update_timeout", 1, max_delay)},
                  {"docker-container", "docker-compose"}});
     s.push_back(
         {"compose",
@@ -371,6 +371,9 @@ private:
             }
             if (has("socket") && !v["socket"].texts.empty()) {
                 c.docker_socket = v["socket"].texts.front();
+            }
+            if (has("update_timeout")) {
+                c.docker_update_timeout = static_cast<std::uint32_t>(v["update_timeout"].number);
             }
         } else if (section == "profile") {
             Profile p;
@@ -690,6 +693,7 @@ std::string format_config(const ServiceConfig& c, const ModuleNames& loaded)
         }
         lines.push_back("socket = " + c.docker_socket);
         lines.push_back("timeout = " + std::to_string(c.docker_timeout));
+        lines.push_back("update_timeout = " + std::to_string(c.docker_update_timeout));
         append_section(out, "docker", lines);
     }
     if (has("docker-compose")) {

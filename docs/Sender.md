@@ -1,7 +1,7 @@
 # The sender `wolng`
 
 ```
-wolng <name|MAC> [<address>[:<port>]] [-action start|shutdown|shutdown-now|stop|reset|restart]
+wolng <name|MAC> [<address>[:<port>]] [-action start|shutdown|shutdown-now|stop|reset|restart|update]
       [-config <file>] [-keyid <key-id>] [-key <base32>|-] [-code <6 digits>] [-port <port>]
 wolng key generate|set|show|delete|list ...
 wolng target add <name> <MAC> [<address>[:<port>]] [-keyid <key-id>]

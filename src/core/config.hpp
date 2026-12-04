@@ -116,6 +116,7 @@ struct ServiceConfig {
     std::string compose_command = "docker compose"; // COMP-1
     std::string docker_socket = default_docker_socket();
     std::uint32_t docker_timeout = 60;
+    std::uint32_t docker_update_timeout = 600; // UPD-1
 
     // [priority]: module or profile name -> 0..1000 (MOD-2)
     std::map<std::string, std::uint32_t> priority;

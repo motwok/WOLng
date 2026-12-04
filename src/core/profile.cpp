@@ -20,8 +20,12 @@ const std::string& Profile::command(Action action) const
         return reset;
     case Action::restart:
         return restart;
-    default:
+    case Action::shutdown_now:
         return shutdown_now;
+    default: { // update: profiles have no command for it (UPD-1)
+        static const std::string none;
+        return none;
+    }
     }
 }
 
