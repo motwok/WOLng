@@ -90,6 +90,8 @@ protected:
         unset_env("XDG_CONFIG_HOME");
 #endif
         set_env("WOLNG_TEST_ROOT", root_);
+        // No startup window (CHK-8.3) unless a test sets one.
+        set_env("WOLNG_TEST_STARTUP_WINDOW_S", "0");
         unset_env("WOLNG_TEST_EXIT_AFTER_MS");
     }
 
@@ -99,6 +101,7 @@ protected:
         run({"reg", "delete", "HKCU\\Software\\" + root_, "/f"});
         run({"reg", "delete", "HKCU\\Software\\" + root_ + "B", "/f"});
 #endif
+        unset_env("WOLNG_TEST_STARTUP_WINDOW_S");
         unset_env("WOLNG_TEST_ROOT");
         std::error_code ec;
         std::filesystem::remove_all(dir_, ec);
@@ -382,6 +385,7 @@ TEST_F(Programs, VmService)
     ASSERT_EQ(vmd({"key", "generate", "5"}).exit_code, 0);
     ASSERT_EQ(vmd({"target", "grant", "Test VM", "5"}).exit_code, 0);
     EXPECT_TRUE(contains(vmd({"target", "list"}).out, "test:vm1\tTest VM\t02:00:00:00:00:51\t5\tno\tok"));
+    ASSERT_EQ(vmd({"target", "start-without-totp", "Test VM", "yes"}).exit_code, 0);
     const auto key = key_of("wolng-vmd", "5");
     ASSERT_EQ(run({bin("wolng"), "key", "set", "5", key}).exit_code, 0);
     ASSERT_EQ(
@@ -400,7 +404,8 @@ TEST_F(Programs, VmService)
     EXPECT_EQ(run({bin("wolng"), "02:00:00:00:00:99", "127.0.0.1:47300"}).exit_code, 0); // relay (MACH-2)
     EXPECT_EQ(run({bin("wolng"), "vm"}).exit_code, 0);
     EXPECT_TRUE(wait_for(true));
-    EXPECT_EQ(run({bin("wolng"), "vm"}).exit_code, 0); // already running
+    // Already running; without a password, as the same code again would be a replay (CHK-8).
+    EXPECT_EQ(run({bin("wolng"), "02:00:00:00:00:51", "127.0.0.1:47300"}).exit_code, 0);
     EXPECT_EQ(run({bin("wolng"), "vm", "-action", "stop"}).exit_code, 0);
     EXPECT_TRUE(wait_for(false));
     EXPECT_EQ(run({bin("wolng"), "vm", "-action", "reset"}).exit_code, 0); // no command
@@ -726,4 +731,26 @@ TEST_F(Programs, DockerEngine)
     docker({"rm", "-f", labeled});
     EXPECT_TRUE(has_line(tool({"target", "list"}).out, {"docker:" + labeled, "\t4\t", "\tmissing"}));
     remove_all();
+}
+
+TEST_F(Programs, StartupWindow)
+{
+    ASSERT_EQ(run({bin("wolng-hostd"), "key", "generate", "3"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolng-hostd"), "target", "grant", "host", "3"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolng-hostd"), "config", "set", "general", "listen", "47150"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolng-hostd"), "config", "set", "host", "mac", "02:00:00:00:00:51"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolng"), "key", "set", "3", key_of("wolng-hostd", "3")}).exit_code, 0);
+
+    unset_env("WOLNG_TEST_STARTUP_WINDOW_S");
+    set_env("WOLNG_TEST_EXIT_AFTER_MS", "60000");
+    auto service = start({bin("wolng-hostd"), "run"});
+    unset_env("WOLNG_TEST_EXIT_AFTER_MS");
+    pause(2000);
+    EXPECT_EQ(
+        run({bin("wolng"), "02:00:00:00:00:51", "127.0.0.1:47150", "-keyid", "3", "-action", "shutdown"}).exit_code, 0);
+    pause(500);
+    stop_service(47150);
+    const auto r = wait(service);
+    EXPECT_TRUE(contains(r.err, "reason=startup_window")) << r.err;
+    EXPECT_FALSE(contains(r.err, "pending_scheduled")) << r.err;
 }

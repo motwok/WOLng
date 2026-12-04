@@ -148,6 +148,7 @@ Status Receiver::start(std::optional<Level> level)
         e.add("error", render(deps_.translator, net.error()));
         deps_.log->write(e);
     }
+    replay_.start(deps_.clock->steady(), deps_.startup_window.value_or(code_lifetime(config_.totp_window)));
     running_ = true;
     Event e{"started", Level::info, {}};
     e.add("version", version_string).add("config", deps_.store->describe()).add("endpoints", join(endpoints(), ","));
@@ -434,11 +435,16 @@ std::optional<VerifyResult> Receiver::check(const Datagram& d, const Packet& pac
             return std::nullopt;
         }
     }
+    if (packet.password && replay_.starting(now)) {
+        log_discard(event, "startup_window");
+        return std::nullopt;
+    }
     const auto grant = targets_.find(target_id);
     VerifyResult r;
     try {
         r = verify_packet(packet, grant == targets_.end() ? nullptr : &grant->second, keys_, config_.totp_window,
-                          deps_.clock->unix_time(), *deps_.hmac);
+                          deps_.clock->unix_time(), *deps_.hmac,
+                          [this, &packet, now] { return replay_.seen(packet, now); });
     } catch (const CryptoError& e) {
         Event failed = event;
         failed.name = "action_failed";
@@ -464,6 +470,7 @@ std::optional<VerifyResult> Receiver::check(const Datagram& d, const Packet& pac
     }
     event.add("action", std::string(action_name(r.action)));
     if (r.with_totp) {
+        replay_.remember(packet, now, config_.totp_window);
         Event e = event;
         e.name = "verified";
         e.level = Level::debug;

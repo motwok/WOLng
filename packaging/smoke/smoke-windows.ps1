@@ -51,19 +51,21 @@ Invoke-Program wolng-relay @('config', 'set', 'relay', 'forward', "127.0.0.1:$si
 Invoke-Program wolng-relay @('config', 'set', 'relay', 'protect_mode', 'include')
 Invoke-Program wolng-relay @('config', 'set', 'relay', 'protect', '02:00:00:00:00:01')
 Invoke-Program wolng-relay @('config', 'set', 'relay', 'strip_password', 'yes')
+# Shortest startup window (CHK-8.3): (2w+1)*30 s with w = 0.
+Invoke-Program wolng-relay @('config', 'set', 'general', 'totp_window', '0')
 Invoke-Program wolng @('key', 'set', '1', $key)
 
 $job = Start-Job -ArgumentList $sink -ScriptBlock {
     param($port)
     $udp = New-Object Net.Sockets.UdpClient($port)
-    $udp.Client.ReceiveTimeout = 15000
+    $udp.Client.ReceiveTimeout = 60000
     $from = New-Object Net.IPEndPoint([Net.IPAddress]::Any, 0)
     try { $udp.Receive([ref] $from).Length } catch { 0 } finally { $udp.Close() }
 }
 $log = Join-Path ([IO.Path]::GetTempPath()) "wolng-smoke-$PID.log"
 $process = Start-Process "$bin\wolng-relay.exe" -ArgumentList 'run', '-log-level', 'debug' -PassThru `
     -RedirectStandardError $log -NoNewWindow
-Start-Sleep 3
+Start-Sleep 33
 Invoke-Program wolng @('02:00:00:00:00:01', "127.0.0.1:$port", '-keyid', '1')
 $received = Receive-Job -Wait $job
 Stop-Process -Id $process.Id

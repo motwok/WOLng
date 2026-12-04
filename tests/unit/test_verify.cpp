@@ -30,6 +30,15 @@ public:
     Sha1Digest compute(std::span<const std::uint8_t>, std::span<const std::uint8_t>) const override { return {}; }
 };
 
+// Shows that no code is computed.
+class ThrowingHmac : public HmacSha1 {
+public:
+    Sha1Digest compute(std::span<const std::uint8_t>, std::span<const std::uint8_t>) const override
+    {
+        throw CryptoError("computed");
+    }
+};
+
 } // namespace
 
 TEST(Verify, PlainPacket)
@@ -95,4 +104,24 @@ TEST(Verify, Ambiguous)
     const auto r = verify_packet(p, &g, keys(), 1, now, ZeroHmac());
     EXPECT_EQ(r.kind, VerifyResult::Kind::ambiguous);
     EXPECT_FALSE(r.failure);
+}
+
+TEST(Verify, ReplayedBeforeCodes)
+{
+    TargetGrant g{{7}, false};
+    int asked = 0;
+    const auto replayed = [&asked] {
+        ++asked;
+        return true;
+    };
+    auto r = verify_packet(packet_for(Action::stop, now, 8), &g, keys(), 1, now, system_hmac(), replayed);
+    EXPECT_EQ(r.reason, "unknown_key");
+    EXPECT_EQ(asked, 0);
+    r = verify_packet(packet_for(Action::stop, now), &g, keys(), 1, now, ThrowingHmac(), replayed);
+    EXPECT_EQ(r.kind, VerifyResult::Kind::discarded);
+    EXPECT_EQ(r.reason, "replayed");
+    EXPECT_FALSE(r.failure);
+    EXPECT_EQ(asked, 1);
+    r = verify_packet(packet_for(Action::stop, now), &g, keys(), 1, now, system_hmac(), [] { return false; });
+    EXPECT_EQ(r.kind, VerifyResult::Kind::accepted);
 }

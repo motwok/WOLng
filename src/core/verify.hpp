@@ -6,6 +6,7 @@
 #include "core/packet.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <string_view>
 
 namespace wolng {
@@ -20,8 +21,9 @@ struct VerifyResult {
     bool failure = false;    // counts as a failed attempt (CHK-6)
 };
 
-// CHK-4 and CHK-5 for a packet whose target has `grant` (nullptr: no entry, TGT-1).
+// CHK-4 and CHK-5 for a packet whose target has `grant` (nullptr: no entry, TGT-1). replayed runs between
+// CHK-5.1 and CHK-5.2 (CHK-8).
 VerifyResult verify_packet(const Packet& packet, const TargetGrant* grant, const KeyMap& keys, std::uint32_t window,
-                           std::int64_t unix_time, const HmacSha1& hmac);
+                           std::int64_t unix_time, const HmacSha1& hmac, const std::function<bool()>& replayed = {});
 
 } // namespace wolng

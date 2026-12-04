@@ -19,6 +19,7 @@ add_library(wolng_core STATIC
   core/packet.cpp
   core/profile.cpp
   core/rate_limit.cpp
+  core/replay.cpp
   core/secret.cpp
   core/text.cpp
   core/verify.cpp

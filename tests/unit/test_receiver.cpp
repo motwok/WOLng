@@ -54,6 +54,7 @@ struct Fixture : ::testing::Test {
     FakeExtension ext;
     std::unique_ptr<Receiver> receiver;
     const HmacSha1* hmac = &system_hmac();
+    std::optional<std::chrono::seconds> startup_window = std::chrono::seconds(0);
 
     void SetUp() override
     {
@@ -88,6 +89,7 @@ struct Fixture : ::testing::Test {
         deps.host = &host;
         deps.hmac = hmac;
         deps.extension = with_extension ? &ext : nullptr;
+        deps.startup_window = startup_window;
         deps.make_listener = [this](std::function<void(const Datagram&)>) {
             auto l = std::make_unique<FakeListener>();
             listener = l.get();
@@ -253,6 +255,7 @@ TEST_F(Fixture, HostActions)
     receiver->handle(datagram(host_mac, Action::start));
     EXPECT_EQ(sink.count("state_unchanged"), 1U);
     host.cancel_result = make_error("err_system", {"Abort", "x"});
+    clock.unix += 60; // a new code, not a replay (CHK-8)
     receiver->handle(datagram(host_mac, Action::start));
     EXPECT_EQ(sink.count("action_failed"), 1U);
 
@@ -483,4 +486,40 @@ TEST(ReceiverHelpers, EndpointText)
     d.source = ipv4(1, 2, 3, 4);
     d.source_port = 5;
     EXPECT_EQ(*packet_event("x", d).find("src"), "1.2.3.4:5");
+}
+
+TEST_F(Fixture, ReplayProtection)
+{
+    startup_window = std::nullopt;
+    make(true);
+    ASSERT_TRUE(receiver->start());
+    receiver->handle(datagram(other_mac, Action::stop));
+    EXPECT_FALSE(ext.result);
+    EXPECT_EQ(sink.field("discarded", "reason"), "startup_window");
+    receiver->handle(datagram(other_mac, std::nullopt));
+    EXPECT_EQ(sink.field("discarded", "reason"), "totp_required");
+    clock.unix += 89;
+    receiver->handle(datagram(other_mac, Action::stop));
+    EXPECT_EQ(sink.field("discarded", "reason"), "startup_window");
+    // Reloading keeps the window and the memory.
+    store.config += "[general]\ntotp_window = 0\n";
+    receiver->reload();
+    clock.unix += 1;
+    const auto d = datagram(other_mac, Action::stop);
+    receiver->handle(d);
+    ASSERT_TRUE(ext.result);
+    // Repeats are no failed attempts: no rate limit after 20.
+    for (int i = 0; i < 20; ++i) {
+        ext.result.reset();
+        receiver->handle(d);
+        EXPECT_FALSE(ext.result);
+    }
+    EXPECT_EQ(sink.field("discarded", "reason"), "replayed");
+    EXPECT_EQ(sink.count("rate_limited"), 0U);
+    receiver->handle(datagram(other_mac, Action::restart));
+    EXPECT_TRUE(ext.result);
+    // Kept for (2w+1)*30 s with w = 0.
+    clock.unix += 29;
+    receiver->handle(d);
+    EXPECT_EQ(sink.field("discarded", "reason"), "replayed");
 }
