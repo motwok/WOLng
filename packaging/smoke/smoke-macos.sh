@@ -1,7 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Release smoke test (TST-6) as root: install the sender and service packages from <dir>, check the version
-# and the loaded LaunchDaemon, let the relay forward a packet sent with wolng to a local test socket,
+# Release smoke test (TST-6) as root: install the sender package and the service package with the
+# module relay from <dir>, check the version, the loaded LaunchDaemon and its restart after a change of the
+# modules (LOAD-4), let the relay forward a packet sent with wolng to a local test socket,
 # uninstall. Usage: smoke-macos.sh <dir> <version>
 set -eu
 dir=$(cd "$1" && pwd)
@@ -11,11 +12,39 @@ sink=47802
 label=de.mo2000.wolng.wolngd
 
 installer -pkg "$dir/wolng-$version-macos-arm64.pkg" -target /
-installer -pkg "$dir/wolngd-$version-macos-arm64.pkg" -target /
+service_pkg="$dir/wolngd-$version-macos-arm64.pkg"
+# choose <module>: choice changes that select the module (PKG-3).
+choose() {
+    cat >"$choices" <<XML
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><array><dict>
+<key>choiceIdentifier</key><string>$1</string>
+<key>choiceAttribute</key><string>selected</string>
+<key>attributeSetting</key><integer>1</integer>
+</dict></array></plist>
+XML
+}
+service_pid() {
+    launchctl print system/$label | awk '/^\tpid = / { print $3 }'
+}
+choices=$(mktemp)
+choose relay
+installer -pkg "$service_pkg" -applyChoiceChangesXML "$choices" -target /
 test "$(wolng version)" = "wolng $version"
 test "$(wolngd version)" = "wolngd $version"
 test "$(stat -f %Lp "/Library/Application Support/WOLng")" = 700
 launchctl print system/$label >/dev/null
+test -f /usr/local/lib/wolng/modules/libwolng-relay.dylib
+wolngd module list | grep -qxF "$(printf 'relay\t%s\t0\tloaded' "$version")"
+sleep 2
+before=$(service_pid)
+choose docker-container
+installer -pkg "$service_pkg" -applyChoiceChangesXML "$choices" -target /
+test -f /usr/local/lib/wolng/modules/libwolng-docker-container.dylib
+sleep 2
+after=$(service_pid)
+test -n "$after" && test "$after" != "$before"
 launchctl bootout system/$label
 
 wolngd key generate 1 >/dev/null
@@ -58,7 +87,6 @@ test "$(cat "$got")" = 102
 # macOS packages have no uninstaller: remove the files and the receipts.
 rm -f /Library/LaunchDaemons/$label.plist /usr/local/bin/wolng /usr/local/bin/wolngd
 rm -rf /usr/local/lib/wolng
-pkgutil --forget de.mo2000.wolng >/dev/null
-pkgutil --forget $label >/dev/null
+pkgutil --pkgs | grep '^de\.mo2000\.wolng' | while read -r receipt; do pkgutil --forget "$receipt" >/dev/null; done
 test ! -e /usr/local/bin/wolngd
 echo "smoke test ok"

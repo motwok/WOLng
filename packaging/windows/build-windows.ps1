@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Builds the Windows packages (PKG-1) from release programs: the service MSI, the sender MSI and the
-# portable sender ZIP. Usage: build-windows.ps1 -BinDir <dir> -Version X.Y.Z -Arch x64|arm64 -OutDir <dir>
+# Builds the Windows packages (PKG-1) from release programs: the service MSI with one feature per module, the
+# sender MSI and the portable sender ZIP. Usage: build-windows.ps1 -BinDir <dir> -Version X.Y.Z -Arch x64|arm64 -OutDir <dir>
 param(
     [Parameter(Mandatory)] [string] $BinDir,
     [Parameter(Mandatory)] [string] $Version,
@@ -17,28 +17,35 @@ $BinDir = Resolve-Path $BinDir
 Push-Location $root
 try {
     dotnet tool restore | Out-Null
-    if (-not ((dotnet tool run wix extension list) -match 'WixToolset.Util.wixext 5.0.2')) {
-        dotnet tool run wix extension add WixToolset.Util.wixext/5.0.2 | Out-Null
+    $extensions = dotnet tool run wix extension list
+    foreach ($extension in 'WixToolset.Util.wixext', 'WixToolset.UI.wixext') {
+        if (-not ($extensions -match "$extension 5.0.2")) {
+            dotnet tool run wix extension add "$extension/5.0.2" | Out-Null
+        }
     }
 
     function Invoke-Wix([string] $Source, [string] $Msi, [string[]] $Defines) {
-        $arguments = @('build', '-ext', 'WixToolset.Util.wixext', '-arch', $Arch, '-pdbtype', 'none', '-o', $Msi, $Source)
+        $arguments = @('build', '-ext', 'WixToolset.Util.wixext', '-ext', 'WixToolset.UI.wixext', '-arch', $Arch,
+            '-pdbtype', 'none', '-o', $Msi, $Source)
         foreach ($define in $Defines) { $arguments += @('-d', $define) }
         dotnet tool run wix @arguments
         if ($LASTEXITCODE -ne 0) { throw "wix build failed: $Msi" }
     }
 
-    $services = @(
-        @{ Program = 'wolngd'; Service = 'WOLng'; Title = 'WOLng service'
-           Description = 'Starts and stops this host, Hyper-V VMs and Docker containers and forwards WOLng packets.'
-           UpgradeCode = '575B77F2-E716-44D7-9454-7EEE4772F11A' }
-    )
-    foreach ($s in $services) {
-        Invoke-Wix "$here\service.wxs" "$OutDir\$($s.Program)-$Version-$Arch.msi" @(
-            "Program=$($s.Program)", "Service=$($s.Service)", "Title=$($s.Title)",
-            "Description=$($s.Description)", "UpgradeCode=$($s.UpgradeCode)", "Version=$Version",
-            "Exe=$BinDir\$($s.Program).exe", "BinDir=$BinDir")
+    # The license as RTF for the license page of the installer.
+    $rtf = Join-Path ([IO.Path]::GetTempPath()) "wolng-license-$PID.rtf"
+    $lines = (Get-Content "$root\LICENSE") | ForEach-Object {
+        $_.Replace('\', '\\').Replace('{', '\{').Replace('}', '\}')
     }
+    $body = '{\rtf1\ansi\deff0{\fonttbl{\f0 Consolas;}}\f0\fs16 ' + ($lines -join "\par`r`n") + '}'
+    [IO.File]::WriteAllText($rtf, $body, [Text.Encoding]::ASCII)
+
+    Invoke-Wix "$here\service.wxs" "$OutDir\wolngd-$Version-$Arch.msi" @(
+        'Program=wolngd', 'Service=WOLng', 'Title=WOLng service',
+        'Description=Starts and stops this host, VMs and containers and forwards WOLng packets.',
+        'UpgradeCode=575B77F2-E716-44D7-9454-7EEE4772F11A', "Version=$Version", "Exe=$BinDir\wolngd.exe",
+        "BinDir=$BinDir", "LicenseRtf=$rtf")
+    Remove-Item $rtf
     Invoke-Wix "$here\wolng.wxs" "$OutDir\wolng-$Version-$Arch.msi" @("Version=$Version", "Exe=$BinDir\wolng.exe")
 
     $stage = Join-Path ([IO.Path]::GetTempPath()) "wolng-zip-$PID"

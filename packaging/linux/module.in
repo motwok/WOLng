@@ -1,0 +1,7 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Modules are loaded at start only: a running service restarts after a module was installed or removed (LOAD-4).
+if [ -d /run/systemd/system ]; then
+    systemctl try-restart @WOLNG_UNIT@ >/dev/null 2>&1 || true
+fi
+exit 0
