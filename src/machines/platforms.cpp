@@ -36,7 +36,8 @@ int machine_service_main(ProgramKind kind, int argc, char** argv, NativeFactory 
     auto extension = [native](EventLoop& loop, ProcessRunner& runner, Logger& log,
                               const Translator* translator) -> std::unique_ptr<ReceiverExtension> {
         return std::make_unique<MachineService>(
-            loop, log, system_clock(), translator, [&loop, &runner, &log, native](const ServiceConfig& c) {
+            loop, log, system_clock(), translator,
+            [&loop, &runner, &log, native](const ServiceConfig& c) {
                 return machine_platforms(c, PlatformDeps{loop, runner, log, thread_worker()}, native);
             },
             std::make_unique<Relay>(loop, make_udp_sender(), resolve_host, system_clock(), translator));
