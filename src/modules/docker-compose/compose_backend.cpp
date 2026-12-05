@@ -201,9 +201,10 @@ Expected<std::vector<std::string>> stack_directories(const std::string& pattern)
 }
 
 ComposeBackend::ComposeBackend(std::shared_ptr<DockerTransport> transport, std::shared_ptr<ComposeCli> cli,
-                               std::vector<std::string> stacks, std::chrono::seconds timeout, ComposeReport report)
+                               std::vector<std::string> stacks, std::chrono::seconds timeout,
+                               std::chrono::seconds update_timeout, ComposeReport report)
     : api_(std::move(transport)), cli_(std::move(cli)), stacks_(std::move(stacks)), timeout_(timeout),
-      report_(std::move(report))
+      update_timeout_(update_timeout), report_(std::move(report))
 {
 }
 
@@ -302,11 +303,12 @@ Expected<std::vector<Machine>> ComposeBackend::list()
     return out;
 }
 
-Outcome ComposeBackend::run(const ComposeProject& project, const std::vector<std::string>& command)
+Outcome ComposeBackend::run(const ComposeProject& project, const std::vector<std::string>& command,
+                            std::chrono::seconds timeout)
 {
     std::vector<std::string> args{"--project-directory", project.directory, "--project-name", project.name};
     args.insert(args.end(), command.begin(), command.end());
-    const auto r = cli_->run(args, timeout_);
+    const auto r = cli_->run(args, timeout);
     const auto error = process_error(cli_->program(), r);
     Outcome o = error ? Outcome::failed(*error, r.timed_out ? "timeout" : "") : Outcome{};
     o.out = r.out;
@@ -338,6 +340,17 @@ Outcome ComposeBackend::perform(const Machine& machine, Action action)
             return Outcome::failed(make_error("err_compose_missing", {machine.id}));
         }
     }
+    if (action == Action::update) {
+        // UPD-3: pull, then up; no state check.
+        auto pulled = run(*project, {"pull"}, update_timeout_);
+        if (pulled.kind == Outcome::Kind::failed) {
+            return pulled;
+        }
+        auto up = run(*project, {"up", "-d"}, update_timeout_);
+        up.out = pulled.out + up.out;
+        up.err = pulled.err + up.err;
+        return up;
+    }
     const auto prefix = api_.prefix(false);
     if (!prefix) {
         return Outcome::failed(prefix.error());
@@ -365,7 +378,12 @@ Outcome ComposeBackend::perform(const Machine& machine, Action action)
     } else if (running.empty()) {
         return Outcome::unchanged(containers == 0 ? "down" : "exited");
     }
-    return run(*project, action_command(action));
+    return run(*project, action_command(action), timeout_);
+}
+
+bool ComposeBackend::supports(const Machine&, Action) const
+{
+    return true;
 }
 
 Expected<std::string> ComposeBackend::state(const Machine& machine)

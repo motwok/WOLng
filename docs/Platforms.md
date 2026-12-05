@@ -80,6 +80,13 @@ name. After `docker rm` the target is `missing`; WOLng never creates containers.
 Actions: `start`, `stop` (with the container's stop timeout, default 10 s) for `shutdown` and
 `shutdown-now`, `kill` for `stop`, `restart` without waiting for `reset`, `restart` for `restart`.
 
+`update` pulls the image of the container. If the registry has a newer one, the container is stopped and
+recreated under its name with the new image and its own settings: environment, command, labels, ports,
+volumes, networks and MAC stay, defaults of the old image give way to those of the new one. The old
+container is removed, its volumes stay; on an error it is restored. An image pinned by digest
+(`@sha256:`) is left alone (`pinned`). Containers of a Compose project are updated through their stack.
+Registry logins are not supported, so private images fail at the pull.
+
 ### Compose stacks
 
 Target ID: `compose:<project>`. The module runs the Compose CLI (`docker compose`, 2.20 or later) with
@@ -107,6 +114,7 @@ stacks = /srv/stacks/*
 - Actions: `up -d` for `start`, `stop` for `shutdown` and `shutdown-now`, `kill` for `stop`,
   `restart --timeout 0` for `reset`, `restart` for `restart`, each with `--project-directory` and
   `--project-name`.
+- `update` runs `pull`, then `up -d`; if `pull` fails, nothing is recreated.
 - `start` runs unless every service has a running container; the other actions run if one container runs.
 - A stack from `[compose] stacks` stays a target after `docker compose down`, so `start` brings it up again;
   a stack known only from its containers is `missing` once they are gone.

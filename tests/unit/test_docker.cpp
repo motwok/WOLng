@@ -6,6 +6,7 @@
 #include "unit/fakes.hpp"
 
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
 #include <fstream>
 #include <map>
@@ -37,10 +38,11 @@ HttpResponse make_response(int status, std::string body = {})
 // Answers requests from a table; records them (TST-1: recorded real answers).
 class FakeTransport : public DockerTransport {
 public:
-    Expected<HttpResponse> request(std::string_view method, const std::string& target) override
+    Expected<HttpResponse> request(std::string_view method, const std::string& target, const std::string& body) override
     {
         const auto key = std::string(method) + " " + target;
         requests.push_back(key);
+        bodies[key] = body;
         const auto it = answers.find(key);
         if (it == answers.end()) {
             return make_error("err_docker_connect", {"fake", key});
@@ -49,6 +51,7 @@ public:
     }
     std::map<std::string, HttpResponse> answers;
     std::vector<std::string> requests;
+    std::map<std::string, std::string> bodies;
 };
 
 const std::string list_path = "GET /v1.43/containers/json?all=1";
@@ -71,6 +74,9 @@ Mac m(const char* text)
 TEST(Http, Request)
 {
     EXPECT_EQ(http_request("GET", "/version"), "GET /version HTTP/1.1\r\nHost: docker\r\nConnection: close\r\n\r\n");
+    EXPECT_EQ(http_request("POST", "/c", "{}"), "POST /c HTTP/1.1\r\nHost: docker\r\nContent-Type: application/json\r\n"
+                                                "Content-Length: 2\r\nConnection: close\r\n\r\n{}");
+    EXPECT_EQ(http_request("DELETE", "/d"), "DELETE /d HTTP/1.1\r\nHost: docker\r\nConnection: close\r\n\r\n");
     EXPECT_EQ(http_request("POST", "/x"),
               "POST /x HTTP/1.1\r\nHost: docker\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
 }
@@ -484,4 +490,236 @@ TEST(Docker, ModuleFactories)
     compose->configure(c);
     EXPECT_FALSE(container->supports(Target{}, Action::start, true));
     EXPECT_FALSE(compose->supports(Target{}, Action::start, true));
+}
+
+TEST(DockerUpdate, Helpers)
+{
+    EXPECT_EQ(pull_reference("busybox"), "busybox:latest");
+    EXPECT_EQ(pull_reference("localhost:5000/app"), "localhost:5000/app:latest");
+    EXPECT_EQ(pull_reference("localhost:5000/app:2"), "localhost:5000/app:2");
+    EXPECT_EQ(url_component("a/b:c~d_e.f-g h"), "a%2Fb%3Ac~d_e.f-g%20h");
+    EXPECT_FALSE(pull_error(response("update/pull").body));
+    EXPECT_EQ(pull_error("{\"status\":\"x\"}\nnot json\n{\"error\":\"denied\"}\n"),
+              std::optional<std::string>("denied"));
+
+    const auto info = parse_inspect(response("update/inspect").body);
+    ASSERT_TRUE(info);
+    EXPECT_EQ(info->name, "web");
+    EXPECT_EQ(info->reference, "mirror.gcr.io/library/busybox");
+    EXPECT_TRUE(info->running);
+    EXPECT_FALSE(info->compose);
+    EXPECT_EQ(parse_inspect("{}").error().id, "err_docker_response");
+    EXPECT_EQ(
+        parse_inspect(
+            R"({"Id":"1","Name":"x","Image":"i","Config":{"Image":"r","Labels":{"com.docker.compose.project":"p"}}})")
+            ->compose,
+        true);
+}
+
+TEST(DockerUpdate, RecreatePlan)
+{
+    const auto plan = recreate_plan(response("update/inspect").body, response("update/image").body, "busybox");
+    ASSERT_TRUE(plan);
+    const auto body = nlohmann::json::parse(plan->create_body);
+    EXPECT_EQ(body["Image"], "busybox");
+    EXPECT_EQ(body["Env"], nlohmann::json::array({"EXTRA=1"})); // PATH is the default of the image
+    EXPECT_EQ(body["Cmd"], nlohmann::json::array({"sleep", "100000"}));
+    EXPECT_EQ(body["Labels"]["de.mo2000.wolng.mac"], "02:00:00:00:00:21");
+    EXPECT_FALSE(body.contains("Hostname"));
+    EXPECT_EQ(body["MacAddress"], "0a:28:f4:6c:f9:46");
+    EXPECT_EQ(body["NetworkingConfig"]["EndpointsConfig"]["bridge"]["MacAddress"], "0a:28:f4:6c:f9:46");
+    EXPECT_TRUE(body["HostConfig"].is_object());
+    ASSERT_EQ(plan->connect.size(), 1U);
+    EXPECT_EQ(plan->connect[0].first, "second");
+    EXPECT_EQ(plan->connect[0].second, R"({"MacAddress":"02:73:ef:4c:65:23"})");
+
+    const auto make = [](const std::string& mode, const std::string& networks, const std::string& extra = {}) {
+        return R"({"Id":"0123456789abcdef","Config":{"Hostname":"other","Cmd":["a"],"Labels":{"k":"v","x":"y"},
+                   "Env":["A=1"]},"HostConfig":{"NetworkMode":")" +
+               mode + R"("},"NetworkSettings":{"Networks":)" + networks + "}" + extra + "}";
+    };
+    const std::string image = R"({"Config":{"Cmd":["b"],"Labels":{"k":"v"},"Env":null}})";
+    const auto host = nlohmann::json::parse(recreate_plan(make("host", R"({"host":{}})"), image, "r")->create_body);
+    EXPECT_FALSE(host.contains("NetworkingConfig"));
+    EXPECT_EQ(host["Hostname"], "other");
+    EXPECT_EQ(host["Cmd"], nlohmann::json::array({"a"}));
+    EXPECT_EQ(host["Labels"], (nlohmann::json{{"x", "y"}}));
+    EXPECT_EQ(host["Env"], nlohmann::json::array({"A=1"}));
+    EXPECT_FALSE(
+        nlohmann::json::parse(recreate_plan(make("none", "{}"), image, "r")->create_body).contains("NetworkingConfig"));
+    EXPECT_FALSE(nlohmann::json::parse(recreate_plan(make("container:x", R"({"a":{}})"), image, "r")->create_body)
+                     .contains("NetworkingConfig"));
+    EXPECT_FALSE(nlohmann::json::parse(recreate_plan(make("default", "null"), image, "r")->create_body)
+                     .contains("NetworkingConfig"));
+    const auto custom = recreate_plan(
+        make("mynet", R"({"other":{"Aliases":["0123456789ab","app"],"IPAMConfig":{"IPv4Address":"10.0.0.5"},
+                          "Links":null,"DriverOpts":{},"MacAddress":""},
+                          "mynet":{"Aliases":null}})"),
+        image, "r");
+    const auto cj = nlohmann::json::parse(custom->create_body);
+    EXPECT_EQ(cj["NetworkingConfig"]["EndpointsConfig"]["mynet"], nlohmann::json::object());
+    EXPECT_FALSE(cj.contains("MacAddress"));
+    EXPECT_EQ(custom->connect[0].second, R"({"Aliases":["app"],"IPAMConfig":{"IPv4Address":"10.0.0.5"}})");
+    const auto missing = recreate_plan(make("gone", R"({"only":{"Aliases":["0123456789ab"]}})"), image, "r");
+    EXPECT_TRUE(nlohmann::json::parse(missing->create_body)["NetworkingConfig"]["EndpointsConfig"].contains("only"));
+    EXPECT_TRUE(missing->connect.empty());
+    EXPECT_EQ(recreate_plan("{}", image, "r").error().id, "err_docker_response");
+    EXPECT_EQ(recreate_plan(make("host", "{}"), "[]", "r").error().id, "err_docker_response");
+}
+
+namespace {
+
+struct UpdateFixture {
+    std::shared_ptr<FakeTransport> t = recorded_daemon();
+    std::string id = parse_inspect(response("update/inspect").body)->id;
+    std::string c = "/v1.43/containers/" + id;
+    std::string pull = "POST /v1.43/images/create?fromImage=mirror.gcr.io%2Flibrary%2Fbusybox%3Alatest";
+    std::string fresh = "GET /v1.43/images/mirror.gcr.io/library/busybox:latest/json";
+    std::string old = "GET /v1.43/images/sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4/json";
+
+    UpdateFixture()
+    {
+        // The recorded list knows web under another id; the update inspects the recorded container.
+        const auto listed = parse_containers(response("containers").body)->at(1).id;
+        c = "/v1.43/containers/" + listed;
+        t->answers["GET " + c + "/json"] = response("update/inspect");
+        t->answers[pull] = response("update/pull");
+        t->answers[fresh] = make_response(200, R"({"Id":"sha256:new"})");
+        t->answers[old] = response("update/image");
+        t->answers["POST /v1.43/containers/" + id + "/stop"] = make_response(204);
+        t->answers["POST /v1.43/containers/" + id + "/rename?name=web-wolng-old"] = make_response(204);
+        t->answers["POST /v1.43/containers/" + id + "/rename?name=web"] = make_response(204);
+        t->answers["POST /v1.43/containers/" + id + "/start"] = make_response(204);
+        t->answers["POST /v1.43/containers/create?name=web"] = make_response(201, R"({"Id":"new1","Warnings":[]})");
+        t->answers["POST /v1.43/networks/second/connect"] = make_response(200);
+        t->answers["POST /v1.43/containers/new1/start"] = make_response(204);
+        t->answers["DELETE /v1.43/containers/" + id] = make_response(204);
+        t->answers["DELETE /v1.43/containers/new1?force=1"] = make_response(204);
+    }
+    Outcome run()
+    {
+        DockerBackend b(t);
+        t->requests.clear();
+        return b.perform(Machine{"web", "web", {}}, Action::update);
+    }
+    bool asked(const std::string& request) const
+    {
+        return std::find(t->requests.begin(), t->requests.end(), request) != t->requests.end();
+    }
+};
+
+} // namespace
+
+TEST(DockerUpdate, Recreate)
+{
+    UpdateFixture f;
+    const auto o = f.run();
+    EXPECT_EQ(o.kind, Outcome::Kind::executed);
+    EXPECT_TRUE(f.asked("POST /v1.43/containers/" + f.id + "/stop"));
+    EXPECT_TRUE(f.asked("POST /v1.43/containers/new1/start"));
+    EXPECT_TRUE(f.asked("DELETE /v1.43/containers/" + f.id));
+    EXPECT_EQ(f.t->bodies["POST /v1.43/networks/second/connect"],
+              R"({"Container":"new1","EndpointConfig":{"MacAddress":"02:73:ef:4c:65:23"}})");
+    EXPECT_NE(f.t->bodies["POST /v1.43/containers/create?name=web"].find("\"EXTRA=1\""), std::string::npos);
+
+    // Up to date, pinned, managed by Compose.
+    f.t->answers[f.fresh] = response("update/image_new");
+    EXPECT_EQ(f.run().state, "up_to_date");
+    auto pinned = response("update/inspect");
+    const std::string image_ref = "\"Image\":\"mirror.gcr.io/library/busybox\"";
+    pinned.body.replace(pinned.body.find(image_ref), image_ref.size(), "\"Image\":\"busybox@sha256:a46257e06c\"");
+    f.t->answers["GET " + f.c + "/json"] = pinned;
+    EXPECT_EQ(f.run().state, "pinned");
+    f.t->answers["GET " + f.c + "/json"] = make_response(200, R"({"Id":"1","Name":"/web","Image":"sha256:1",
+        "Config":{"Image":"sha256:1"}})");
+    EXPECT_EQ(f.run().state, "pinned");
+    f.t->answers["GET " + f.c + "/json"] = make_response(
+        200,
+        R"({"Id":"1","Name":"/web","Image":"i","Config":{"Image":"r","Labels":{"com.docker.compose.project":"p"}}})");
+    const auto managed = f.run();
+    EXPECT_EQ(managed.error->id, "err_docker_compose_managed");
+    EXPECT_EQ(managed.reason, "compose_managed");
+}
+
+TEST(DockerUpdate, Failures)
+{
+    const auto fails = [](const std::function<void(UpdateFixture&)>& change) {
+        UpdateFixture f;
+        change(f);
+        auto o = f.run();
+        EXPECT_EQ(o.kind, Outcome::Kind::failed);
+        return std::make_pair(o, f);
+    };
+    EXPECT_EQ(fails([](UpdateFixture& f) { f.t->answers.erase("GET " + f.c + "/json"); }).first.error->id,
+              "err_docker_connect");
+    EXPECT_EQ(fails([](UpdateFixture& f) {
+                  f.t->answers["GET " + f.c + "/json"] = make_response(404, "{}");
+              }).first.error->id,
+              "err_docker");
+    EXPECT_EQ(fails([](UpdateFixture& f) {
+                  f.t->answers["GET " + f.c + "/json"] = make_response(200, "{}");
+              }).first.error->id,
+              "err_docker_response");
+    EXPECT_EQ(
+        fails([](UpdateFixture& f) { f.t->answers[f.pull] = response("update/pull_error"); }).first.error->args[0],
+        "500");
+    EXPECT_EQ(fails([](UpdateFixture& f) {
+                  f.t->answers[f.pull] = make_response(200, "{\"error\":\"denied\"}\n");
+              }).first.error->id,
+              "err_docker_pull");
+    EXPECT_EQ(fails([](UpdateFixture& f) { f.t->answers.erase(f.fresh); }).first.error->id, "err_docker_connect");
+    EXPECT_EQ(fails([](UpdateFixture& f) { f.t->answers.erase(f.old); }).first.error->id, "err_docker_connect");
+    EXPECT_EQ(fails([](UpdateFixture& f) { f.t->answers[f.old] = make_response(200, "[]"); }).first.error->id,
+              "err_docker_response");
+    EXPECT_EQ(fails([](UpdateFixture& f) {
+                  f.t->answers["POST /v1.43/containers/" + f.id + "/stop"] = make_response(500);
+              }).first.error->id,
+              "err_docker");
+
+    // Rename fails: the old container starts again.
+    auto [renamed, rf] = fails([](UpdateFixture& f) {
+        f.t->answers["POST /v1.43/containers/" + f.id + "/rename?name=web-wolng-old"] = make_response(409);
+    });
+    EXPECT_EQ(rf.t->requests.back(), "POST /v1.43/containers/" + rf.id + "/start");
+
+    // Create, connect and start fail: rolled back.
+    auto [created, cf] =
+        fails([](UpdateFixture& f) { f.t->answers["POST /v1.43/containers/create?name=web"] = make_response(400); });
+    EXPECT_FALSE(cf.asked("DELETE /v1.43/containers/new1?force=1"));
+    EXPECT_TRUE(cf.asked("POST /v1.43/containers/" + cf.id + "/rename?name=web"));
+    auto [noid, nf] = fails(
+        [](UpdateFixture& f) { f.t->answers["POST /v1.43/containers/create?name=web"] = make_response(201, "{}"); });
+    EXPECT_EQ(noid.error->id, "err_docker_response");
+    auto [connect, kf] =
+        fails([](UpdateFixture& f) { f.t->answers["POST /v1.43/networks/second/connect"] = make_response(404); });
+    EXPECT_TRUE(kf.asked("DELETE /v1.43/containers/new1?force=1"));
+    auto [start, sf] =
+        fails([](UpdateFixture& f) { f.t->answers["POST /v1.43/containers/new1/start"] = make_response(500); });
+    EXPECT_EQ(sf.t->requests.back(), "POST /v1.43/containers/" + sf.id + "/start");
+}
+
+TEST(DockerUpdate, StoppedContainerAndSupport)
+{
+    UpdateFixture f;
+    auto stopped = response("update/inspect");
+    const auto at = stopped.body.find("\"Running\":true");
+    ASSERT_NE(at, std::string::npos);
+    stopped.body.replace(at, 14, "\"Running\":false");
+    f.t->answers["GET " + f.c + "/json"] = stopped;
+    EXPECT_EQ(f.run().kind, Outcome::Kind::executed);
+    EXPECT_FALSE(f.asked("POST /v1.43/containers/" + f.id + "/stop"));
+    EXPECT_FALSE(f.asked("POST /v1.43/containers/new1/start"));
+    f.t->answers["POST /v1.43/containers/" + f.id + "/rename?name=web-wolng-old"] = make_response(409);
+    EXPECT_EQ(f.run().kind, Outcome::Kind::failed);
+    EXPECT_FALSE(f.asked("POST /v1.43/containers/" + f.id + "/start"));
+    f.t->answers["POST /v1.43/containers/" + f.id + "/rename?name=web-wolng-old"] = make_response(204);
+    f.t->answers["POST /v1.43/containers/create?name=web"] = make_response(400);
+    EXPECT_EQ(f.run().kind, Outcome::Kind::failed);
+    EXPECT_FALSE(f.asked("POST /v1.43/containers/" + f.id + "/start"));
+
+    DockerBackend b(f.t);
+    ASSERT_TRUE(b.list());
+    EXPECT_TRUE(b.supports(Machine{"web", "web", {}}, Action::update));
+    EXPECT_FALSE(b.supports(Machine{"demo-app-1", "demo-app-1", {}}, Action::update));
+    EXPECT_TRUE(b.supports(Machine{"demo-app-1", "demo-app-1", {}}, Action::stop));
 }

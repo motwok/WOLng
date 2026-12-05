@@ -1,0 +1,10 @@
+HTTP/1.1 500 Internal Server Error
+Api-Version: 1.57
+Content-Type: application/json
+Docker-Experimental: false
+Ostype: linux
+Server: Docker/29.10.1 (linux)
+Date: Fri, 04 Dec 2026 23:17:44 GMT
+Content-Length: 203
+
+{"message":"failed to resolve reference \"localhost:5999/nope:latest\": failed to do request: Head \"https://localhost:5999/v2/nope/manifests/latest\": dial tcp [::1]:5999: connect: connection refused"}

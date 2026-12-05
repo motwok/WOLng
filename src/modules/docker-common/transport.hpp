@@ -13,7 +13,9 @@ namespace wolng {
 class DockerTransport {
 public:
     virtual ~DockerTransport() = default;
-    virtual Expected<HttpResponse> request(std::string_view method, const std::string& target) = 0;
+    // body: JSON, empty for none.
+    virtual Expected<HttpResponse> request(std::string_view method, const std::string& target,
+                                           const std::string& body = {}) = 0;
 };
 
 // Unix socket (Linux, macOS) or named pipe (Windows).

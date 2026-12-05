@@ -32,9 +32,10 @@ enum class Action : std::uint8_t {
     reset = 3,
     restart = 4,
     shutdown_now = 5,
+    update = 6, // UPD, E-90
 };
 
-inline constexpr int action_count = 6;
+inline constexpr int action_count = 7;
 inline constexpr std::int64_t time_step_seconds = 30;
 
 std::string_view action_name(Action action);

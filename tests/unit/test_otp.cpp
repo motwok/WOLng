@@ -72,7 +72,7 @@ TEST(Otp, ActionVectorsFromReference)
             << line;
         ++count;
     }
-    EXPECT_EQ(count, 144);
+    EXPECT_EQ(count, 168);
 }
 
 TEST(Otp, TimeStep)

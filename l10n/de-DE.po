@@ -144,7 +144,7 @@ msgid "help_service"
 msgstr "Aufruf: {1} <Befehl>\n\n  run [-config <Datei>] [-log-level debug|info|warn|error]\n                      im Vordergrund ausführen (Strg+C beendet)\n  service             vom Dienstverwalter gestartet\n  config check        Konfiguration, Freigaben und Schlüssel prüfen\n  config show         wirksame Konfiguration anzeigen\n  config set <Abschnitt> <Schlüssel> <Wert>\n  key generate <Key-ID> [-comment <Text>] [-force]\n  key set <Key-ID> <Base32>|- [-comment <Text>]\n  key show <Key-ID>\n  key delete <Key-ID> [-force]\n  key list\n  target grant <Ziel> <Key-ID>...\n  target revoke <Ziel> <Key-ID>...\n  target start-without-totp <Ziel> yes|no\n  target remove <Ziel>\n  target list\n  target scan         Ziele aller Module mit Zustand\n  secret set <Name> <Wert>|-\n  secret delete <Name>\n  secret list\n  module list\n  version\n  help"
 
 msgid "help_sender"
-msgstr "Aufruf: wolng <Name|MAC> [<Adresse>[:<Port>]] [-action start|shutdown|shutdown-now|stop|reset|restart]\n              [-config <Datei>] [-keyid <Key-ID>] [-key <Base32>|-] [-code <6 Ziffern>] [-port <Port>]\n       wolng key generate|set|show|delete|list ...\n       wolng target add <Name> <MAC> [<Adresse>[:<Port>]] [-keyid <Key-ID>]\n       wolng target remove <Name>\n       wolng target list\n       wolng version\n       wolng help"
+msgstr "Aufruf: wolng <Name|MAC> [<Adresse>[:<Port>]] [-action start|shutdown|shutdown-now|stop|reset|restart|update]\n              [-config <Datei>] [-keyid <Key-ID>] [-key <Base32>|-] [-code <6 Ziffern>] [-port <Port>]\n       wolng key generate|set|show|delete|list ...\n       wolng target add <Name> <MAC> [<Adresse>[:<Port>]] [-keyid <Key-ID>]\n       wolng target remove <Name>\n       wolng target list\n       wolng version\n       wolng help"
 
 msgid "err_registry"
 msgstr "{1} {2} fehlgeschlagen: {3}"
@@ -205,6 +205,12 @@ msgstr "Docker Engine API {1} ist zu alt; nötig ist {2} oder neuer."
 
 msgid "err_docker_missing"
 msgstr "Kein Docker-Container für {1}."
+
+msgid "err_docker_compose_managed"
+msgstr "{1} gehört zu einem Compose-Projekt; den Stack mit dem Modul docker-compose aktualisieren."
+
+msgid "err_docker_pull"
+msgstr "Holen von {1} fehlgeschlagen: {2}"
 
 msgid "err_compose_version"
 msgstr "Docker Compose {1} ist zu alt; nötig ist {2} oder neuer."

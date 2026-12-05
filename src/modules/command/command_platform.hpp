@@ -12,7 +12,7 @@ public:
 
     const std::string& name() const override { return profile_.name; }
     bool named() const override { return true; }
-    bool supports(Action action) const override { return !profile_.command(action).empty(); }
+    bool supports(const Machine&, Action action) const override { return !profile_.command(action).empty(); }
     void load(std::function<void(Expected<std::vector<Machine>>)> done) override;
     void perform(const Machine& machine, const Mac& mac, Action action, std::function<void(Outcome)> done) override;
     void state(const Machine& machine, std::function<void(Expected<std::string>)> done) override;

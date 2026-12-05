@@ -7,6 +7,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -38,6 +39,35 @@ std::vector<Machine> docker_machines(const std::vector<DockerContainer>& contain
 // Status and message of an error answer.
 Error docker_error(const HttpResponse& response);
 
+// Action update (UPD-2).
+struct ContainerInfo {
+    std::string id;
+    std::string name;
+    std::string image_id;  // Image
+    std::string reference; // Config.Image
+    bool running = false;
+    bool compose = false; // com.docker.compose.project
+};
+
+Expected<ContainerInfo> parse_inspect(std::string_view json);
+
+// The reference to pull: without a tag with :latest.
+std::string pull_reference(const std::string& reference);
+
+std::string url_component(std::string_view text);
+
+// The first error in the JSON lines of POST /images/create.
+std::optional<std::string> pull_error(std::string_view stream);
+
+struct RecreatePlan {
+    std::string create_body;                                  // POST /containers/create, with the first network
+    std::vector<std::pair<std::string, std::string>> connect; // further networks: name, EndpointConfig
+};
+
+// The configuration of the container without the defaults of its old image (UPD-2 step 4).
+Expected<RecreatePlan> recreate_plan(std::string_view container_json, std::string_view old_image_json,
+                                     const std::string& reference);
+
 // Engine API with the version prefix (DK-1, DK-2); thread-safe.
 class DockerApi {
 public:
@@ -46,7 +76,7 @@ public:
     // GET /version once, or again with refresh.
     Expected<std::string> prefix(bool refresh);
     Expected<std::vector<DockerContainer>> containers(const std::string& prefix);
-    Expected<HttpResponse> request(std::string_view method, const std::string& target);
+    Expected<HttpResponse> request(std::string_view method, const std::string& target, const std::string& body = {});
 
 private:
     std::shared_ptr<DockerTransport> transport_;
@@ -62,9 +92,15 @@ public:
     Expected<std::vector<Machine>> list() override;
     Outcome perform(const Machine& machine, Action action) override;
     Expected<std::string> state(const Machine& machine) override;
+    // No update of containers of a Compose project (UPD-2).
+    bool supports(const Machine& machine, Action action) const override;
 
 private:
+    Outcome update(const std::string& prefix, const std::string& id);
+
     DockerApi api_;
+    mutable std::mutex mutex_;
+    std::set<std::string> compose_managed_;
 };
 
 } // namespace wolng

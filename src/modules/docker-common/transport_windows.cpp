@@ -10,7 +10,7 @@ class PipeTransport final : public DockerTransport {
 public:
     explicit PipeTransport(std::string path) : path_(std::move(path)), wide_(to_wide(path_)) {}
 
-    Expected<HttpResponse> request(std::string_view method, const std::string& target) override
+    Expected<HttpResponse> request(std::string_view method, const std::string& target, const std::string& body) override
     {
         auto& api = win_api();
         HANDLE pipe =
@@ -22,7 +22,7 @@ public:
         if (pipe == INVALID_HANDLE_VALUE) {
             return failed(GetLastError());
         }
-        auto result = exchange(pipe, http_request(method, target));
+        auto result = exchange(pipe, http_request(method, target, body));
         CloseHandle(pipe);
         return result;
     }

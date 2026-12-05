@@ -28,7 +28,7 @@ def main() -> int:
         lines = ["# key_hex,step,action,code"]
         for key in KEYS:
             for step in STEPS:
-                for action in range(6):
+                for action in range(7):
                     lines.append(f"{key},{step},{action},{code(key, step, action)}")
         PATH.write_text("\n".join(lines) + "\n", encoding="ascii")
         return 0

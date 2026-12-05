@@ -18,8 +18,7 @@ struct HttpResponse {
     std::string body;
 };
 
-// One request per connection; POST without a body (DK-1).
-std::string http_request(std::string_view method, std::string_view target);
+std::string http_request(std::string_view method, std::string_view target, std::string_view body = {});
 
 // Parses the bytes received so far. nullopt: incomplete; eof: the peer closed the connection.
 std::optional<Expected<HttpResponse>> parse_http_response(std::string_view data, bool eof);

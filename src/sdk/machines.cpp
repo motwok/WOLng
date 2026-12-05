@@ -13,10 +13,16 @@ bool allowed_when(bool running, Action action)
     return action == Action::start ? !running : running;
 }
 
+bool NativeBackend::supports(const Machine&, Action action) const
+{
+    return action != Action::update;
+}
+
 NativePlatform::NativePlatform(std::string name, bool named, std::chrono::seconds timeout,
-                               std::shared_ptr<NativeBackend> backend, EventLoop& loop, Worker& worker)
-    : name_(std::move(name)), named_(named), timeout_(timeout), backend_(std::move(backend)), loop_(loop),
-      worker_(worker), link_(std::make_shared<Link>())
+                               std::chrono::seconds update_timeout, std::shared_ptr<NativeBackend> backend,
+                               EventLoop& loop, Worker& worker)
+    : name_(std::move(name)), named_(named), timeout_(timeout), update_timeout_(update_timeout),
+      backend_(std::move(backend)), loop_(loop), worker_(worker), link_(std::make_shared<Link>())
 {
     link_->loop = &loop_;
 }
@@ -27,13 +33,19 @@ NativePlatform::~NativePlatform()
     link_->loop = nullptr;
 }
 
-Error NativePlatform::timeout_error() const
+Error NativePlatform::timeout_error(std::chrono::seconds timeout) const
 {
-    return make_error("err_platform_timeout", {name_, std::to_string(timeout_.count())});
+    return make_error("err_platform_timeout", {name_, std::to_string(timeout.count())});
+}
+
+bool NativePlatform::supports(const Machine& machine, Action action) const
+{
+    return backend_->supports(machine, action);
 }
 
 template <class R>
-void NativePlatform::call(std::function<R(NativeBackend&)> work, std::function<void(R)> done, R on_timeout)
+void NativePlatform::call(std::chrono::seconds timeout, std::function<R(NativeBackend&)> work,
+                          std::function<void(R)> done, R on_timeout)
 {
     struct Call {
         std::function<void(R)> done;
@@ -42,7 +54,7 @@ void NativePlatform::call(std::function<R(NativeBackend&)> work, std::function<v
     };
     auto c = std::make_shared<Call>();
     c->done = std::move(done);
-    c->timer = loop_.add_timer(timeout_, [c, on_timeout = std::move(on_timeout)]() mutable {
+    c->timer = loop_.add_timer(timeout, [c, on_timeout = std::move(on_timeout)]() mutable {
         if (!c->finished) {
             c->finished = true;
             c->done(std::move(on_timeout));
@@ -68,26 +80,30 @@ void NativePlatform::call(std::function<R(NativeBackend&)> work, std::function<v
 
 void NativePlatform::load(std::function<void(Expected<std::vector<Machine>>)> done)
 {
-    call<Expected<std::vector<Machine>>>([](NativeBackend& b) { return b.list(); }, std::move(done), timeout_error());
+    call<Expected<std::vector<Machine>>>(
+        timeout_, [](NativeBackend& b) { return b.list(); }, std::move(done), timeout_error(timeout_));
 }
 
 void NativePlatform::perform(const Machine& machine, const Mac&, Action action, std::function<void(Outcome)> done)
 {
-    call<Outcome>([machine, action](NativeBackend& b) { return b.perform(machine, action); }, std::move(done),
-                  Outcome::failed(timeout_error(), "timeout"));
+    const auto timeout = action == Action::update ? update_timeout_ : timeout_;
+    call<Outcome>(
+        timeout, [machine, action](NativeBackend& b) { return b.perform(machine, action); }, std::move(done),
+        Outcome::failed(timeout_error(timeout), "timeout"));
 }
 
 void NativePlatform::state(const Machine& machine, std::function<void(Expected<std::string>)> done)
 {
-    call<Expected<std::string>>([machine](NativeBackend& b) { return b.state(machine); }, std::move(done),
-                                timeout_error());
+    call<Expected<std::string>>(
+        timeout_, [machine](NativeBackend& b) { return b.state(machine); }, std::move(done), timeout_error(timeout_));
 }
 
 std::shared_ptr<MachinePlatform> native_platform(std::string name, const std::optional<bool>& enabled,
                                                  std::uint32_t timeout, std::shared_ptr<NativeBackend> backend,
-                                                 ModuleHost& host)
+                                                 ModuleHost& host, std::uint32_t update_timeout)
 {
     return std::make_shared<NativePlatform>(std::move(name), enabled.value_or(false), std::chrono::seconds(timeout),
+                                            std::chrono::seconds(update_timeout == 0 ? timeout : update_timeout),
                                             std::move(backend), host.loop(), host.worker());
 }
 
@@ -207,7 +223,8 @@ Target MachineModule::target_of(const Machine& machine) const
 
 Machine MachineModule::machine_of(const Target& target) const
 {
-    return Machine{target.id.substr(platform_->name().size() + 1), target.name, target.macs};
+    const auto skip = std::min(target.id.size(), platform_->name().size() + 1);
+    return Machine{target.id.substr(skip), target.name, target.macs};
 }
 
 std::optional<Claim> MachineModule::find(const Mac& mac) const
@@ -246,9 +263,9 @@ void MachineModule::ask(const Mac& mac, std::function<void(std::optional<Claim>)
     done(find(mac));
 }
 
-bool MachineModule::supports(const Target&, Action action, bool) const
+bool MachineModule::supports(const Target& target, Action action, bool) const
 {
-    return platform_ && platform_->supports(action);
+    return platform_ && platform_->supports(machine_of(target), action);
 }
 
 void MachineModule::perform(const Target& target, const Mac& mac, const Request& request,

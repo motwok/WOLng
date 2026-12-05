@@ -820,6 +820,133 @@ TEST_F(Programs, DockerEngine)
     remove_all();
 }
 
+#if defined(__linux__)
+// Action update against a local registry (UPD-2, UPD-3). Linux only: there is no registry image for Windows.
+TEST_F(Programs, DockerUpdate)
+{
+    const char* image_env = std::getenv("WOLNG_DOCKER_IMAGE");
+    if (image_env == nullptr || *image_env == '\0') {
+        GTEST_SKIP() << "WOLNG_DOCKER_IMAGE not set";
+    }
+    const std::string image = image_env;
+    const auto id = std::to_string(process_id());
+    const std::string registry = "wolng-it-registry-" + id;
+    const std::string single = "wolng-it-update-" + id;
+    const std::string seed = "wolng-it-seed-" + id;
+    const std::string project = "wolngup" + id;
+    const auto stack = dir_ / "stack";
+    const auto docker = [&](std::vector<std::string> args) {
+        args.insert(args.begin(), "docker");
+        return run(args);
+    };
+    const auto compose = [&](std::vector<std::string> args) {
+        args.insert(args.begin(), {"compose", "--project-directory", stack.string()});
+        return docker(args);
+    };
+    const auto inspect = [&](const std::string& format, const std::string& name) {
+        return std::string(trim(docker({"inspect", "-f", format, name}).out));
+    };
+    const auto remove_all = [&] {
+        for (const auto& name : {single, seed, registry}) {
+            docker({"rm", "-f", name});
+        }
+        if (std::filesystem::exists(stack)) {
+            compose({"down"});
+        }
+    };
+    remove_all();
+
+    // The mirror has a request quota; Docker Hub is the fallback.
+    if (docker({"run", "-d", "--name", registry, "-p", "127.0.0.1::5000", "mirror.gcr.io/library/registry:2"})
+            .exit_code != 0) {
+        docker({"rm", "-f", registry});
+        ASSERT_EQ(docker({"run", "-d", "--name", registry, "-p", "127.0.0.1::5000", "docker.io/library/registry:2"})
+                      .exit_code,
+                  0);
+    }
+    const auto port = std::string(trim(docker({"port", registry, "5000"}).out));
+    ASSERT_FALSE(port.empty());
+    const auto reference = "localhost:" + port.substr(port.rfind(':') + 1) + "/wolngit" + id;
+    // A new version of the image: its default environment changes.
+    const auto publish = [&](const std::string& version) {
+        docker({"rm", "-f", seed});
+        EXPECT_EQ(docker({"create", "--name", seed, image}).exit_code, 0);
+        EXPECT_EQ(docker({"commit", "--change", "ENV WOLNG_V=" + version, seed, reference}).exit_code, 0);
+        for (int i = 0; i < 50 && docker({"push", "-q", reference}).exit_code != 0; ++i) {
+            pause(200);
+        }
+    };
+    publish("1");
+    ASSERT_EQ(docker({"run", "-d", "--name", single, "--stop-timeout", "1", "--mac-address", "02:00:00:00:a0:11",
+                      "--label", "de.mo2000.wolng.mac=02:00:00:00:A0:11", "-e", "OWN=1", reference, "sleep", "100000"})
+                  .exit_code,
+              0);
+    std::filesystem::create_directories(stack);
+    std::ofstream(stack / "compose.yaml")
+        << "name: " << project << "\nservices:\n"
+        << "  app:\n    image: " << reference << "\n    command: [\"sleep\", \"100000\"]\n    stop_grace_period: 1s\n"
+        << "    labels:\n      de.mo2000.wolng.stack.mac: \"02:00:00:00:A0:12\"\n";
+    ASSERT_EQ(compose({"up", "-d"}).exit_code, 0);
+    const auto app = project + "-app-1";
+    const auto old_id = inspect("{{.Id}}", single);
+    publish("2");
+
+    const std::string program = "wolngd";
+    const auto tool = [&](std::vector<std::string> args) {
+        args.insert(args.begin(), bin(program));
+        return run(args);
+    };
+    ASSERT_EQ(tool({"config", "set", "general", "listen", "47330"}).exit_code, 0);
+    ASSERT_EQ(tool({"config", "set", "host", "mac", "02:00:00:00:00:8E"}).exit_code, 0);
+    ASSERT_EQ(tool({"config", "set", "compose", "stacks", stack.string()}).exit_code, 0);
+    ASSERT_EQ(tool({"key", "generate", "5"}).exit_code, 0);
+    for (const auto& target : {single, "compose:" + project}) {
+        ASSERT_EQ(tool({"target", "grant", target, "5"}).exit_code, 0) << target;
+    }
+    ASSERT_EQ(run({bin("wolng"), "key", "set", "5", key_of(program, "5")}).exit_code, 0);
+    const auto send = [&](const std::string& mac) {
+        EXPECT_EQ(run({bin("wolng"), mac, "127.0.0.1:47330", "-keyid", "5", "-action", "update"}).exit_code, 0);
+    };
+    const auto wait_for = [&](const std::function<bool()>& done) {
+        for (int i = 0; i < 600 && !done(); ++i) {
+            pause(100);
+        }
+        return done();
+    };
+
+    set_env("WOLNG_TEST_EXIT_AFTER_MS", "300000");
+    auto service = start({bin(program), "run", "-log-level", "debug"});
+    unset_env("WOLNG_TEST_EXIT_AFTER_MS");
+    pause(3000);
+    send("02:00:00:00:A0:11");
+    EXPECT_TRUE(wait_for([&] {
+        const auto now = inspect("{{.Id}}", single);
+        return !now.empty() && now != old_id && inspect("{{.State.Status}}", single) == "running";
+    }));
+    next_time_step();
+    send("02:00:00:00:A0:11");
+    send("02:00:00:00:A0:12");
+    EXPECT_TRUE(wait_for([&] { return contains(inspect("{{.Config.Env}}", app), "WOLNG_V=2"); }));
+    pause(2000);
+    stop_service(47330);
+    const auto r = wait(service);
+    EXPECT_EQ(r.exit_code, 0) << r.err;
+    const auto& log = r.err;
+    EXPECT_TRUE(has_line(log, {"executed", "target=docker:" + single, "action=update"})) << log;
+    EXPECT_TRUE(has_line(log, {"state_unchanged", "target=docker:" + single, "state=up_to_date"})) << log;
+    EXPECT_TRUE(has_line(log, {"executed", "target=compose:" + project, "action=update"})) << log;
+    // The new container keeps its own settings and its MAC and takes the defaults of the new image.
+    const auto env = inspect("{{.Config.Env}}", single);
+    EXPECT_TRUE(contains(env, "OWN=1")) << env;
+    EXPECT_TRUE(contains(env, "WOLNG_V=2")) << env;
+    EXPECT_FALSE(contains(env, "WOLNG_V=1")) << env;
+    EXPECT_EQ(inspect("{{range .NetworkSettings.Networks}}{{.MacAddress}}{{end}}", single), "02:00:00:00:a0:11");
+    EXPECT_EQ(inspect("{{index .Config.Labels \"de.mo2000.wolng.mac\"}}", single), "02:00:00:00:A0:11");
+    EXPECT_NE(docker({"inspect", single + "-wolng-old"}).exit_code, 0);
+    remove_all();
+}
+#endif
+
 TEST_F(Programs, StartupWindow)
 {
     ASSERT_EQ(run({bin("wolngd"), "key", "generate", "3"}).exit_code, 0);

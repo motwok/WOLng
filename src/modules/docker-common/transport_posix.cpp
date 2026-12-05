@@ -21,7 +21,7 @@ class UnixTransport final : public DockerTransport {
 public:
     explicit UnixTransport(std::string path) : path_(std::move(path)) {}
 
-    Expected<HttpResponse> request(std::string_view method, const std::string& target) override
+    Expected<HttpResponse> request(std::string_view method, const std::string& target, const std::string& body) override
     {
         auto& api = posix_api();
         sockaddr_un addr{};
@@ -39,7 +39,7 @@ public:
         const int on = 1;
         api.setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
 #endif
-        auto result = exchange(fd, addr, http_request(method, target));
+        auto result = exchange(fd, addr, http_request(method, target, body));
         api.close(fd);
         return result;
     }

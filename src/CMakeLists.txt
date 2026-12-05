@@ -172,10 +172,12 @@ wolng_module_binary(relay relay wolng_mod_relay)
 
 find_package(nlohmann_json CONFIG REQUIRED)
 if(WIN32)
-  wolng_module(wolng_docker_common modules/docker-common/docker_backend.cpp modules/docker-common/http.cpp
+  wolng_module(wolng_docker_common modules/docker-common/docker_backend.cpp modules/docker-common/docker_update.cpp
+               modules/docker-common/http.cpp
                modules/docker-common/transport_windows.cpp)
 else()
-  wolng_module(wolng_docker_common modules/docker-common/docker_backend.cpp modules/docker-common/http.cpp
+  wolng_module(wolng_docker_common modules/docker-common/docker_backend.cpp modules/docker-common/docker_update.cpp
+               modules/docker-common/http.cpp
                modules/docker-common/transport_posix.cpp)
 endif()
 target_link_libraries(wolng_docker_common PUBLIC nlohmann_json::nlohmann_json)

@@ -266,6 +266,7 @@ TEST(Config, MachineSections)
     EXPECT_EQ(p.command(Action::shutdown_now), "b");
     EXPECT_EQ(p.command(Action::stop), "c");
     EXPECT_EQ(p.command(Action::reset), "d");
+    EXPECT_EQ(p.command(Action::update), "");
     EXPECT_EQ(p.command(Action::restart), "e");
     EXPECT_EQ(p.running_states, (std::vector<std::string>{"on", "busy"}));
     EXPECT_EQ(p.timeout, 3U);
