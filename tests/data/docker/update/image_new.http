@@ -1,0 +1,10 @@
+HTTP/1.1 200 OK
+Api-Version: 1.57
+Content-Type: application/json
+Docker-Experimental: false
+Ostype: linux
+Server: Docker/29.10.1 (linux)
+Date: Fri, 04 Dec 2026 23:17:44 GMT
+Content-Length: 1011
+
+{"Architecture":"amd64","Author":"","Comment":"","Config":{"AttachStderr":false,"AttachStdin":false,"AttachStdout":false,"Cmd":["sh"],"Domainname":"","Entrypoint":null,"Env":["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],"Hostname":"","Image":"","Labels":null,"OnBuild":null,"OpenStdin":false,"StdinOnce":false,"Tty":false,"User":"","Volumes":null,"WorkingDir":""},"Container":"","ContainerConfig":null,"Created":"2026-05-13T02:21:49Z","DockerVersion":"","GraphDriver":{"Data":null,"Name":"overlayfs"},"Id":"sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4","Metadata":{"LastTagTime":"2026-12-04T23:17:44.649969772Z"},"Os":"linux","Parent":"","RepoDigests":["mirror.gcr.io/library/busybox@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4"],"RepoTags":["mirror.gcr.io/library/busybox:latest"],"RootFS":{"Layers":["sha256:6cd030ace585499136a675899c23aeddcf4ae8065a8d35f016a132bfdc3b4aed"],"Type":"layers"},"Size":6806560,"VirtualSize":6806560}

@@ -78,8 +78,8 @@ TEST_F(Cmd, Load)
     CommandPlatform p(profile, runner, log);
     EXPECT_EQ(p.name(), "vbox");
     EXPECT_TRUE(p.named());
-    EXPECT_TRUE(p.supports(Action::start));
-    EXPECT_FALSE(p.supports(Action::reset));
+    EXPECT_TRUE(p.supports(Machine{}, Action::start));
+    EXPECT_FALSE(p.supports(Machine{}, Action::reset));
     runner.results = {output("02:00:00:00:00:01\tid1\tVM one\njunk\n")};
     std::optional<Expected<std::vector<Machine>>> r;
     p.load([&](Expected<std::vector<Machine>> m) { r = std::move(m); });

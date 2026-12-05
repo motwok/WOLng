@@ -41,22 +41,26 @@ using ComposeReport = std::function<void(const std::string& directory, const Err
 class ComposeBackend final : public NativeBackend {
 public:
     ComposeBackend(std::shared_ptr<DockerTransport> transport, std::shared_ptr<ComposeCli> cli,
-                   std::vector<std::string> stacks, std::chrono::seconds timeout, ComposeReport report);
+                   std::vector<std::string> stacks, std::chrono::seconds timeout, std::chrono::seconds update_timeout,
+                   ComposeReport report);
 
     Expected<std::vector<Machine>> list() override;
     Outcome perform(const Machine& machine, Action action) override;
     Expected<std::string> state(const Machine& machine) override;
+    // All actions, update too (UPD-3).
+    bool supports(const Machine& machine, Action action) const override;
 
 private:
     Expected<std::vector<ComposeProject>> scan();
     std::optional<Error> check_cli();
     void invalid(const std::string& directory, const Error& error);
-    Outcome run(const ComposeProject& project, const std::vector<std::string>& command);
+    Outcome run(const ComposeProject& project, const std::vector<std::string>& command, std::chrono::seconds timeout);
 
     DockerApi api_;
     std::shared_ptr<ComposeCli> cli_;
     std::vector<std::string> stacks_;
     std::chrono::seconds timeout_;
+    std::chrono::seconds update_timeout_;
     ComposeReport report_;
     std::mutex mutex_;
     std::map<std::string, ComposeProject> projects_;

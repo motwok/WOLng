@@ -18,7 +18,7 @@ namespace fs = std::filesystem;
 
 class Transport : public DockerTransport {
 public:
-    Expected<HttpResponse> request(std::string_view method, const std::string& target) override
+    Expected<HttpResponse> request(std::string_view method, const std::string& target, const std::string&) override
     {
         const auto key = std::string(method) + " " + target;
         const auto it = answers.find(key);
@@ -126,7 +126,8 @@ struct Fixture {
     }
     ComposeBackend backend(std::vector<std::string> stacks = {})
     {
-        return ComposeBackend(transport, cli, std::move(stacks), std::chrono::seconds(7), report);
+        return ComposeBackend(transport, cli, std::move(stacks), std::chrono::seconds(7), std::chrono::seconds(70),
+                              report);
     }
     void config(const std::string& dir, ProcessResult r)
     {
@@ -381,4 +382,27 @@ TEST(Compose, LoopCli)
     EXPECT_FALSE(cli->program().empty());
     auto missing = make_compose_cli({"wolng-no-such-program"}, {});
     EXPECT_TRUE(missing->run({"x"}, std::chrono::seconds(10)).start_error);
+}
+
+TEST(Compose, Update)
+{
+    Fixture f;
+    f.transport->answers[list_path] = HttpResponse{200, "[" + container("1", "demo", "app", "exited", "/demo") + "]"};
+    f.config("/demo", out(config_json("demo", "02:00:00:00:00:41")));
+    const std::string base = "--project-directory /demo --project-name demo ";
+    f.cli->answers[base + "pull"] = out("pulled ");
+    f.cli->answers[base + "up -d"] = out("up");
+    auto b = f.backend();
+    const Machine demo{"demo", "demo", {}};
+    EXPECT_TRUE(b.supports(demo, Action::update));
+    // No state check (UPD-3): the stack is stopped and is updated anyway.
+    const auto updated = b.perform(demo, Action::update);
+    EXPECT_EQ(updated.kind, Outcome::Kind::executed);
+    EXPECT_EQ(updated.out, "pulled up");
+    EXPECT_EQ(f.cli->calls[f.cli->calls.size() - 2], base + "pull");
+    EXPECT_EQ(f.cli->calls.back(), base + "up -d");
+    EXPECT_EQ(f.cli->timeouts.back(), std::chrono::seconds(70));
+    f.cli->answers.erase(base + "pull");
+    EXPECT_EQ(b.perform(demo, Action::update).error->id, "err_process_exit");
+    EXPECT_EQ(f.cli->calls.back(), base + "pull");
 }

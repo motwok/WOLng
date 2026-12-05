@@ -21,7 +21,7 @@ public:
     explicit FakePlatform(std::string name, bool named = false) : name_(std::move(name)), named_(named) {}
     const std::string& name() const override { return name_; }
     bool named() const override { return named_; }
-    bool supports(Action a) const override { return a != Action::reset; }
+    bool supports(const Machine&, Action a) const override { return a != Action::reset; }
     void load(std::function<void(Expected<std::vector<Machine>>)> done) override { loads.push_back(std::move(done)); }
     void perform(const Machine& m, const Mac& mac, Action a, std::function<void(Outcome)> done) override
     {
@@ -87,11 +87,12 @@ TEST(NativePlatformTest, CallsAndTimeouts)
 {
     FakeLoop loop;
     InlineWorker worker;
-    auto platform = std::make_unique<NativePlatform>("p", true, std::chrono::seconds(5), std::make_shared<NativeFake>(),
-                                                     loop, worker);
+    auto platform = std::make_unique<NativePlatform>("p", true, std::chrono::seconds(5), std::chrono::seconds(9),
+                                                     std::make_shared<NativeFake>(), loop, worker);
     EXPECT_EQ(platform->name(), "p");
     EXPECT_TRUE(platform->named());
-    EXPECT_TRUE(platform->supports(Action::reset));
+    EXPECT_TRUE(platform->supports(Machine{}, Action::reset));
+    EXPECT_FALSE(platform->supports(Machine{}, Action::update));
     std::optional<Expected<std::vector<Machine>>> loaded;
     platform->load([&](Expected<std::vector<Machine>> r) { loaded = std::move(r); });
     EXPECT_FALSE(loaded);
@@ -114,6 +115,10 @@ TEST(NativePlatformTest, CallsAndTimeouts)
     platform->perform({"m", "M", {}}, mac1, Action::stop, [&](Outcome o) { outcome = o; });
     ASSERT_EQ(loop.timers.size(), 1U);
     EXPECT_EQ(loop.timers.begin()->second.first, std::chrono::seconds(5));
+    platform->perform({"m", "M", {}}, mac1, Action::update, [](Outcome) {});
+    EXPECT_EQ(loop.timers.rbegin()->second.first, std::chrono::seconds(9));
+    loop.cancel_timer(loop.timers.rbegin()->first);
+    worker.held.pop_back();
     loop.fire_timers();
     ASSERT_TRUE(outcome);
     EXPECT_EQ(outcome->reason, "timeout");
@@ -135,7 +140,7 @@ TEST(NativePlatformTest, PostAfterPlatformGone)
 {
     FakeLoop loop;
     InlineWorker worker;
-    auto platform = std::make_unique<NativePlatform>("p", false, std::chrono::seconds(5),
+    auto platform = std::make_unique<NativePlatform>("p", false, std::chrono::seconds(5), std::chrono::seconds(5),
                                                      std::make_shared<NativeFake>(), loop, worker);
     platform->load([&](Expected<std::vector<Machine>>) { FAIL(); });
     platform.reset();
