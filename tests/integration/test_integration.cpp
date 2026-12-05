@@ -1064,7 +1064,8 @@ TEST_F(Programs, Portainer)
     unset_env("WOLNG_TEST_EXIT_AFTER_MS");
     pause(3000);
     send("shutdown-now");
-    EXPECT_EQ(wait_state("exited"), "exited");
+    // Portainer stops a stack with compose down: the container goes.
+    EXPECT_EQ(wait_state(""), "");
     pause(2000);
     send("start");
     EXPECT_EQ(wait_state("running"), "running");
