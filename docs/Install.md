@@ -51,8 +51,8 @@ msiexec /i wolngd-X.Y.Z-x64.msi ADDLOCAL=relay,hyperv /qn
 
 - Modules: `host` and `command` are always installed. The features `relay`, `hyperv`, `docker_container`,
   `docker_compose` and `docker_portainer` add modules; `hyperv` is preselected if Hyper-V is installed,
-  `docker_container` and `docker_compose` if Docker Desktop or Docker Engine is installed. Change them later in *Settings → Apps → WOLng service → Modify*
-  or with `msiexec /i <file>.msi ADDLOCAL=<feature>` or `REMOVE=<feature>`; a running service restarts.
+  `docker_container` and `docker_compose` if Docker Desktop or Docker Engine is installed. Change them
+  later in *Settings → Apps → WOLng service → Modify* or with `msiexec /i <file>.msi ADDLOCAL=<feature>` or `REMOVE=<feature>`; a running service restarts.
 - The service MSI replaces the MSIs of former versions with separate services.
 
 - Programs go to `C:\Program Files\WOLng\`. The service runs as LocalSystem, starts automatically and is
@@ -160,7 +160,9 @@ All service commands need administrator rights (Windows: an elevated prompt; Lin
 
 4. Check the configuration: `sudo wolngd config check` prints every problem, or nothing.
 
-Changes made with `config set`, `key`, `secret` and `target` take effect without a restart.
+Changes made with `config set`, `key`, `secret` and `target` take effect without a restart. After the
+service starts, it drops packets with a password for 90 s (with the default
+[`totp_window`](Configuration.md#general)), so that a packet from before the start cannot act twice.
 
 The `otpauth://` URI can be imported into an authenticator app (as a QR code, for example). Such an app
 can only produce codes for **start** (see [Sender.md](Sender.md#codes-from-an-authenticator-app)).

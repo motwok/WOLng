@@ -132,7 +132,7 @@ The target's grant says which key IDs may send to it.
 |---|---|---|
 | `listen` | `9` | UDP ports to receive on; list. `<port>` receives on IPv4 and IPv6; `<port> @ <binding>` only on an address (`192.168.1.10`, `fe80::1`), an interface (Linux/macOS name, Windows alias or interface index) or a network (`192.168.1.0/24`) |
 | `rebind` | `yes` | follow changes of interfaces and addresses; `no` keeps the state from the start |
-| `totp_window` | `1` | time steps (30 s each) accepted before and after the current one, 0 to 10 |
+| `totp_window` | `1` | time steps (30 s each) accepted before and after the current one, 0 to 10; also how long packets are remembered against replay, and how long after the start packets with a password are dropped: (2 × window + 1) × 30 s |
 | `max_failures_per_minute` | `10` | wrong codes per minute per sender address (IPv6: per /64) before its packets with a password are dropped, 1 to 10000 |
 | `max_failures_total_per_minute` | `30` | the same over all senders, 1 to 100000 |
 | `log_level` | `info` | `debug`, `info`, `warn` or `error` |
@@ -245,10 +245,12 @@ Keys and codes are never logged.
 | `started`, `stopped` | service started or stopped, with version, configuration and endpoints |
 | `config_invalid`, `config_reloaded`, `not_trusted` | configuration rejected, reloaded, or storage with unsafe rights |
 | `section_unused` | a section or `[priority]` entry of a module that is not installed |
+| `module_loaded`, `module_skipped`, `module_dir_insecure` | a module file loaded or skipped, with the reason; the modules folder has unsafe rights |
 | `listen_failed`, `listen_changed` | a port could not be bound; the active endpoints changed |
 | `platform_unavailable`, `cache_loaded`, `cache_bad_line`, `stack_invalid` | modules and their lists of machines |
 | `mac_conflict` | a MAC claimed by more than one target; the winning one comes first |
-| `executed`, `state_unchanged`, `action_failed` | result of an action |
+| `executed`, `state_unchanged`, `action_failed` | result of an action; `update` gives `state_unchanged` with `up_to_date` or `pinned` |
+| `command_output` | output of a successful command of a profile, at `log_level = debug` |
 | `pending_scheduled`, `pending_canceled`, `pending_dropped` | delayed shutdown or restart |
 | `discarded` | packet dropped, with `reason` |
 | `ambiguous`, `rate_limited` | code fits several actions; too many wrong codes |
@@ -256,7 +258,8 @@ Keys and codes are never logged.
 
 Reasons of `discarded`: `bad_length`, `bad_sync`, `bad_mac_repeat`, `bad_mac`, `bad_keyid`, `bad_code`
 (malformed packet), `unknown_target`, `totp_required`, `unknown_key`, `key_not_granted`, `code_invalid`,
-`action_not_supported`, `loop`, `duplicate`.
+`action_not_supported`, `replayed` (the same packet was accepted before), `startup_window` (packet with a
+password shortly after the start, see [`totp_window`](#general)), `loop`, `duplicate`.
 
 A `code_invalid` with a correct key usually means a wrong clock: at `log_level = debug`, the event
 `verified` shows the time step `offset` of every accepted packet.

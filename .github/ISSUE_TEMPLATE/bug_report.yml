@@ -40,6 +40,7 @@ body:
         - wolngd (libvirt)
         - wolngd (Docker containers)
         - wolngd (Compose stacks)
+        - wolngd (Portainer stacks)
         - wolngd (own profile)
     validations:
       required: true

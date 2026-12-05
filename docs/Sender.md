@@ -84,8 +84,14 @@ packet cannot be turned into a shutdown.
 ## What protects a packet
 
 - The code depends on the key, the time and the action; it changes every 30 s.
-- A captured packet can be sent again while its code is valid (up to 90 s with the default window).
-  For a start or shutdown that is mostly harmless; keep `totp_window` small.
+- The service accepts each packet with a password only once while its code is valid. The same action to
+  the same target twice within one 30-s step is the same packet: the second one is dropped (`replayed`);
+  send it again in the next step.
+- After the service starts, it drops all packets with a password for as long as a code can stay valid
+  (90 s with the default window), so that a packet accepted before the restart cannot act again.
+- The MAC is not part of the code: within its time window a captured packet can be sent with another MAC
+  to another target that grants the same key. Use separate keys for targets that need it, and keep
+  `totp_window` small.
 - Wrong codes are limited per sender address and in total ([`max_failures_per_minute`](Configuration.md#general)).
 - Anyone who has a key can send every action to every target that grants it. Use one key per person or
   device so that you can revoke it alone.
