@@ -92,6 +92,13 @@
           <ServiceControl Id="StopForDockerCompose" Name="$(Service)" Stop="both" Wait="yes" />
         </Component>
       </Feature>
+      <Feature Id="docker_portainer" Title="docker-portainer" Description="Starts, stops and updates Portainer stacks."
+               Level="2">
+        <Component Directory="ModulesFolder">
+          <File Source="$(BinDir)\modules\wolng-docker-portainer.dll" />
+          <ServiceControl Id="StopForDockerPortainer" Name="$(Service)" Stop="both" Wait="yes" />
+        </Component>
+      </Feature>
     </Feature>
 
     <ui:WixUI Id="WixUI_FeatureTree" />

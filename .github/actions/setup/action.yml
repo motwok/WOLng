@@ -8,7 +8,7 @@ runs:
       shell: bash
       run: |
         sudo apt-get update -q
-        sudo apt-get install -y -q --no-install-recommends g++-12 gcc-12 ninja-build pkg-config libssl-dev \
+        sudo apt-get install -y -q --no-install-recommends g++-12 gcc-12 ninja-build pkg-config libssl-dev libcurl4-openssl-dev \
           gettext locales libvirt-dev dpkg-dev rpm file
         sudo update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-12 100
         sudo update-alternatives --install /usr/bin/g++ g++ /usr/bin/g++-12 100

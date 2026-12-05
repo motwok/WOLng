@@ -70,6 +70,7 @@ sudo wolngd config set "profile vbox" list /usr/local/bin/wolng-vbox-list
 | `hyperv` (Windows) | `hyperv:<VM ID>` | 80 |
 | `libvirt` (Linux) | `libvirt:<domain UUID>` | 80 |
 | `docker-compose` | `compose:<project>` | 60 |
+| `docker-portainer` | `portainer:<endpoint ID>/<stack>` | 55 |
 | `docker-container` | `docker:<container name>` | 50 |
 | your own profiles | `<profile>:<id>`, for example `vbox:<uuid>` | 40 |
 | `relay` | every MAC it forwards or checks (see [Relay](#relay)) | 0 |
@@ -178,6 +179,19 @@ For all modules with machines.
 | `socket` (docker) | `/var/run/docker.sock`, Windows `\\.\pipe\docker_engine` | Docker Engine API, for containers and stacks |
 | `stacks` (compose) | none | directory of a stack, one per line; `*` and `?` in the last part match several |
 | `command` (compose) | `docker compose` | Compose CLI, without a shell like the commands of a profile |
+
+### portainer
+
+Module `docker-portainer`; see [Platforms.md](Platforms.md#portainer-stacks).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | on | `no` switches the module off |
+| `url` | none | `https://<host>:<port>` of Portainer; without it the module has no targets |
+| `api_key` | `portainer` | name of the secret that holds the API key |
+| `verify_tls` | `yes` | `no` accepts any certificate, for example a self-signed one |
+| `timeout` | 60 | seconds an action or the loading of the list may take |
+| `update_timeout` | 600 | seconds `update` may take |
 
 ### profile
 

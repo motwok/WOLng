@@ -8,6 +8,7 @@
 | `libvirt` | `libvirt` | Linux | libvirt domains (KVM/QEMU and other libvirt drivers) |
 | `docker-container` | `docker` | all | Docker containers |
 | `docker-compose` | `compose` | all | Docker Compose stacks |
+| `docker-portainer` | `portainer` | all | Compose stacks managed by Portainer |
 | your own profile | the profile name | all | whatever your commands control |
 
 A packet names a MAC; the service asks all modules, and the host, whether the MAC is theirs. A MAC that
@@ -123,6 +124,29 @@ stacks = /srv/stacks/*
 - The Compose CLI takes registry credentials from the Docker configuration of the service user (root or
   SYSTEM).
 
+### Portainer stacks
+
+Target ID: `portainer:<endpoint ID>/<stack name>`, for example `portainer:2/nextcloud`. The module talks to
+the Portainer API (CE or BE 2.19 or later) over HTTPS with an API key; it needs no Docker on the host of the
+service. Create an access token in Portainer (*My account → Access tokens*) and store it as a secret:
+
+```bash
+sudo wolngd secret set portainer -
+sudo wolngd config set portainer url https://portainer.example:9443
+```
+
+- Compose stacks only. A stack is a target if one of its services carries the label
+  `de.mo2000.wolng.stack.mac` in the stack file (map or list form); write it literally, variables are not
+  replaced. Stopped stacks are targets too.
+- Actions: `start` and `stop` of Portainer for `start`, `shutdown` and `shutdown-now`, both for
+  `restart`. `stop` and `reset` are not supported: Portainer has no kill and no hard restart of a stack.
+- `start` runs only on a stopped stack, `shutdown`, `shutdown-now` and `restart` only on a running one.
+- `update` redeploys a stack from Git with the newest images; any other stack again with its file, its
+  environment variables and the newest images. Nothing is pruned.
+- `verify_tls = no` accepts a self-signed certificate. Otherwise the certificate must be trusted by the
+  system (Windows certificate store, the CA bundle of Linux and macOS).
+- A missing secret or a rejected key makes the module unavailable; `target scan` shows the reason.
+
 ### Docker Desktop
 
 Docker Desktop runs only while a user is logged in and has started it; otherwise the modules are
@@ -140,8 +164,8 @@ unavailable until it runs again.
 
 A profile turns commands into a platform: for VirtualBox, other hypervisors or your own scripts. The
 profile name is the platform name in the target ID and its name in `[priority]` (default 40); the names
-of modules and platforms (`host`, `relay`, `hyperv`, `libvirt`, `docker`, `compose`, `docker-container`,
-`docker-compose`, …) are reserved.
+of modules and platforms (`host`, `relay`, `hyperv`, `libvirt`, `docker`, `compose`, `portainer`,
+`docker-container`, `docker-compose`, `docker-portainer`, …) are reserved.
 
 | Key | Meaning |
 |---|---|

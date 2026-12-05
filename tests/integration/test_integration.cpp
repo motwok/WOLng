@@ -945,6 +945,151 @@ TEST_F(Programs, DockerUpdate)
     EXPECT_NE(docker({"inspect", single + "-wolng-old"}).exit_code, 0);
     remove_all();
 }
+
+// docker-portainer against Portainer CE (PORT-5, TST-3a). Linux only, like the CI runner with Docker.
+TEST_F(Programs, Portainer)
+{
+    const char* image_env = std::getenv("WOLNG_DOCKER_IMAGE");
+    if (image_env == nullptr || *image_env == '\0') {
+        GTEST_SKIP() << "WOLNG_DOCKER_IMAGE not set";
+    }
+    const std::string image = image_env;
+    const auto id = std::to_string(process_id());
+    const std::string portainer = "wolng-it-portainer-" + id;
+    const std::string stack = "wolngpt" + id;
+    const auto docker = [&](std::vector<std::string> args) {
+        args.insert(args.begin(), "docker");
+        return run(args);
+    };
+    const auto state = [&] {
+        return std::string(trim(docker({"inspect", "-f", "{{.State.Status}}", stack + "-app-1"}).out));
+    };
+    const auto wait_state = [&](const std::string& wanted) {
+        for (int i = 0; i < 600 && state() != wanted; ++i) {
+            pause(100);
+        }
+        return state();
+    };
+    const auto remove_all = [&] {
+        docker({"rm", "-f", portainer});
+        const auto ids = docker({"ps", "-aq", "--filter", "label=com.docker.compose.project=" + stack}).out;
+        for (const auto& c : split(ids, '\n')) {
+            if (!trim(c).empty()) {
+                docker({"rm", "-f", std::string(trim(c))});
+            }
+        }
+    };
+    remove_all();
+
+    const std::string password = "wolng-it-" + id + "-portainer";
+    std::ofstream(dir_ / "portainer-password") << password;
+    const std::vector<std::string> args = {"run",    "-d",
+                                           "--name", portainer,
+                                           "-p",     "127.0.0.1::9443",
+                                           "-v",     "/var/run/docker.sock:/var/run/docker.sock",
+                                           "-v",     (dir_ / "portainer-password").string() + ":/run/password:ro"};
+    const auto run_portainer = [&](const std::string& from) {
+        auto a = args;
+        a.insert(a.end(), {from, "--admin-password-file", "/run/password"});
+        return docker(a).exit_code == 0;
+    };
+    // The mirror has a request quota; Docker Hub is the fallback.
+    if (!run_portainer("mirror.gcr.io/portainer/portainer-ce:lts")) {
+        docker({"rm", "-f", portainer});
+        ASSERT_TRUE(run_portainer("docker.io/portainer/portainer-ce:lts"));
+    }
+    const auto port = std::string(trim(docker({"port", portainer, "9443"}).out));
+    ASSERT_FALSE(port.empty());
+    const auto url = "https://127.0.0.1:" + port.substr(port.rfind(':') + 1);
+    const auto curl = [&](std::vector<std::string> a) {
+        a.insert(a.begin(), {"curl", "-sk", "--max-time", "60"});
+        return run(a).out;
+    };
+    for (int i = 0; i < 300 && !contains(curl({url + "/api/system/status"}), "Version"); ++i) {
+        pause(200);
+    }
+    const auto field = [](const std::string& json, const std::string& name) {
+        const auto key = "\"" + name + "\":\"";
+        const auto at = json.find(key);
+        return at == std::string::npos
+                   ? std::string()
+                   : json.substr(at + key.size(), json.find('"', at + key.size()) - at - key.size());
+    };
+    const auto jwt = field(curl({"-X", "POST", url + "/api/auth", "-H", "Content-Type: application/json", "-d",
+                                 R"({"Username":"admin","Password":")" + password + "\"}"}),
+                           "jwt");
+    ASSERT_FALSE(jwt.empty());
+    const auto bearer = "Authorization: Bearer " + jwt;
+    curl({"-X", "POST", url + "/api/endpoints", "-H", bearer, "-F", "Name=local", "-F", "EndpointCreationType=1"});
+    const auto api_key =
+        field(curl({"-X", "POST", url + "/api/users/1/tokens", "-H", bearer, "-H", "Content-Type: application/json",
+                    "-d", R"({"description":"wolng","password":")" + password + "\"}"}),
+              "rawAPIKey");
+    ASSERT_FALSE(api_key.empty());
+    const auto file = "services:\\n  app:\\n    image: " + image +
+                      "\\n    command: [\\\"sleep\\\", \\\"100000\\\"]\\n    stop_grace_period: 1s\\n    labels:\\n"
+                      "      - \\\"de.mo2000.wolng.stack.mac=02:00:00:00:A0:21\\\"\\n";
+    const auto created =
+        curl({"-X", "POST", url + "/api/stacks/create/standalone/string?endpointId=1", "-H", "X-API-Key: " + api_key,
+              "-H", "Content-Type: application/json", "-d",
+              R"({"name":")" + stack + R"(","stackFileContent":")" + file + R"(","env":[{"name":"A","value":"1"}]})"});
+    ASSERT_TRUE(contains(created, "\"Name\":\"" + stack + "\"")) << created;
+    EXPECT_EQ(wait_state("running"), "running");
+    pause(3000);
+
+    const std::string program = "wolngd";
+    const auto tool = [&](std::vector<std::string> a) {
+        a.insert(a.begin(), bin(program));
+        return run(a);
+    };
+    ASSERT_EQ(tool({"config", "set", "general", "listen", "47340"}).exit_code, 0);
+    ASSERT_EQ(tool({"config", "set", "host", "mac", "02:00:00:00:00:8D"}).exit_code, 0);
+    ASSERT_EQ(tool({"config", "set", "portainer", "url", url}).exit_code, 0);
+    ASSERT_EQ(tool({"config", "set", "portainer", "verify_tls", "no"}).exit_code, 0);
+    ASSERT_EQ(tool({"secret", "set", "portainer", api_key}).exit_code, 0);
+    const auto listed = tool({"target", "scan"});
+    EXPECT_TRUE(contains(listed.out, "docker-portainer\tok")) << listed.out << listed.err;
+    EXPECT_TRUE(contains(listed.out, "portainer:1/" + stack + "\t" + stack + "\t02:00:00:00:A0:21\trunning"))
+        << listed.out;
+    ASSERT_EQ(tool({"key", "generate", "6"}).exit_code, 0);
+    ASSERT_EQ(tool({"target", "grant", "portainer:1/" + stack, "6"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolng"), "key", "set", "6", key_of(program, "6")}).exit_code, 0);
+    const auto send = [&](const std::string& action) {
+        EXPECT_EQ(
+            run({bin("wolng"), "02:00:00:00:A0:21", "127.0.0.1:47340", "-keyid", "6", "-action", action}).exit_code, 0);
+    };
+
+    set_env("WOLNG_TEST_EXIT_AFTER_MS", "300000");
+    auto service = start({bin(program), "run", "-log-level", "debug"});
+    unset_env("WOLNG_TEST_EXIT_AFTER_MS");
+    pause(3000);
+    send("shutdown-now");
+    EXPECT_EQ(wait_state("exited"), "exited");
+    pause(2000);
+    send("start");
+    EXPECT_EQ(wait_state("running"), "running");
+    pause(3000);
+    send("update");
+    pause(5000);
+    send("stop");
+    pause(1000);
+    stop_service(47340);
+    const auto r = wait(service);
+    EXPECT_EQ(r.exit_code, 0) << r.err;
+    const auto& log = r.err;
+    const auto target = "target=portainer:1/" + stack;
+    EXPECT_TRUE(has_line(log, {"executed", target, "action=shutdown-now"})) << log;
+    EXPECT_TRUE(has_line(log, {"executed", target, "action=start"})) << log;
+    EXPECT_TRUE(has_line(log, {"executed", target, "action=update"})) << log;
+    EXPECT_TRUE(has_line(log, {"discarded", target, "reason=action_not_supported"})) << log;
+    EXPECT_EQ(wait_state("running"), "running");
+
+    // A rejected key makes the module unavailable.
+    ASSERT_EQ(tool({"secret", "set", "portainer", "wrong"}).exit_code, 0);
+    const auto rejected = tool({"target", "scan"});
+    EXPECT_FALSE(contains(rejected.out, "docker-portainer\tok")) << rejected.out;
+    remove_all();
+}
 #endif
 
 TEST_F(Programs, StartupWindow)
