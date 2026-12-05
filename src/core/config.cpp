@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "core/config.hpp"
 
+#include "core/keys.hpp"
 #include "core/text.hpp"
 
 #include <algorithm>
@@ -96,6 +97,13 @@ std::vector<SectionInfo> build_schema()
          ArgKind::none,
          {key("enabled", KeyType::boolean), key("stacks", KeyType::text, true), key("command", KeyType::command)},
          {"docker-compose"}});
+    s.push_back({"portainer",
+                 "Portainer",
+                 ArgKind::none,
+                 {key("enabled", KeyType::boolean), key("url", KeyType::text), key("api_key", KeyType::text),
+                  key("verify_tls", KeyType::boolean), uint_key("timeout", 1, max_delay),
+                  uint_key("update_timeout", 1, max_delay)},
+                 {"docker-portainer"}});
     return s;
 }
 
@@ -345,6 +353,25 @@ private:
             if (has("restart_delay")) {
                 c.machine_restart_delay = static_cast<std::uint32_t>(v["restart_delay"].number);
             }
+        } else if (section == "portainer") {
+            if (has("enabled")) {
+                c.portainer_enabled = v["enabled"].flag;
+            }
+            if (has("url") && !v["url"].texts.empty()) {
+                c.portainer_url = v["url"].texts.front();
+            }
+            if (has("api_key") && !v["api_key"].texts.empty()) {
+                c.portainer_api_key = v["api_key"].texts.front();
+            }
+            if (has("verify_tls")) {
+                c.portainer_verify_tls = v["verify_tls"].flag;
+            }
+            if (has("timeout")) {
+                c.portainer_timeout = static_cast<std::uint32_t>(v["timeout"].number);
+            }
+            if (has("update_timeout")) {
+                c.portainer_update_timeout = static_cast<std::uint32_t>(v["update_timeout"].number);
+            }
         } else if (section == "compose") {
             if (has("enabled")) {
                 c.compose_enabled = v["enabled"].flag;
@@ -428,6 +455,12 @@ private:
         if (c.protect_mode == ProtectMode::include && c.protect.empty()) {
             result_.errors.push_back(make_error("err_cfg_protect_empty"));
         }
+        if (!c.portainer_url.empty() && !starts_with(to_lower(c.portainer_url), "https://")) {
+            result_.errors.push_back(make_error("err_cfg_portainer_url", {c.portainer_url}));
+        }
+        if (!valid_secret_name(c.portainer_api_key)) {
+            result_.errors.push_back(make_error("err_secret_name", {c.portainer_api_key}));
+        }
         for (const auto& p : c.profiles) {
             if (p.list.empty()) {
                 result_.errors.push_back(make_error("err_cfg_profile_incomplete", {p.name}));
@@ -485,8 +518,8 @@ std::map<std::string, std::string> sections_of(const std::string& text)
 
 const std::vector<std::string_view>& release_modules()
 {
-    static const std::vector<std::string_view> names = {"host",    "command",          "relay",         "hyperv",
-                                                        "libvirt", "docker-container", "docker-compose"};
+    static const std::vector<std::string_view> names = {
+        "host", "command", "relay", "hyperv", "libvirt", "docker-container", "docker-compose", "docker-portainer"};
     return names;
 }
 
@@ -499,7 +532,8 @@ ModuleNames all_modules()
 std::uint32_t default_priority(std::string_view module)
 {
     static constexpr std::pair<std::string_view, std::uint32_t> table[] = {
-        {"host", 100}, {"hyperv", 80}, {"libvirt", 80}, {"docker-compose", 60}, {"docker-container", 50}};
+        {"host", 100},          {"hyperv", 80},           {"libvirt", 80},
+        {"docker-compose", 60}, {"docker-portainer", 55}, {"docker-container", 50}};
     for (const auto& [name, priority] : table) {
         if (name == module) {
             return priority;
@@ -704,6 +738,18 @@ std::string format_config(const ServiceConfig& c, const ModuleNames& loaded)
         }
         lines.push_back("command = " + c.compose_command);
         append_section(out, "compose", lines);
+    }
+    if (has("docker-portainer")) {
+        lines.clear();
+        lines.push_back("enabled = " + yes_no(c.portainer_enabled.value_or(true)));
+        if (!c.portainer_url.empty()) {
+            lines.push_back("url = " + c.portainer_url);
+        }
+        lines.push_back("api_key = " + c.portainer_api_key);
+        lines.push_back("verify_tls = " + yes_no(c.portainer_verify_tls));
+        lines.push_back("timeout = " + std::to_string(c.portainer_timeout));
+        lines.push_back("update_timeout = " + std::to_string(c.portainer_update_timeout));
+        append_section(out, "portainer", lines);
     }
     if (has("command")) {
         for (const auto& p : c.profiles) {

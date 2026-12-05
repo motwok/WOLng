@@ -44,6 +44,9 @@ msgstr "[host] mac {1} is listed more than once"
 msgid "err_cfg_protect_empty"
 msgstr "[relay] protect_mode = include needs at least one protect entry"
 
+msgid "err_cfg_portainer_url"
+msgstr "[portainer] url must start with https://: {1}"
+
 msgid "err_key_bad_base32"
 msgstr "The key is not valid Base32."
 
@@ -226,6 +229,30 @@ msgstr "* and ? are only allowed in the last part of {1}."
 
 msgid "err_compose_missing"
 msgstr "No Compose project {1}."
+
+msgid "err_portainer_key"
+msgstr "The secret {1} with the Portainer API key is missing (wolngd secret set {1} -)."
+
+msgid "err_portainer_auth"
+msgstr "Portainer rejected the API key."
+
+msgid "err_portainer"
+msgstr "Portainer answered {1}: {2}"
+
+msgid "err_portainer_version"
+msgstr "Portainer {1} is too old; {2} or later is required."
+
+msgid "err_portainer_response"
+msgstr "Portainer sent an unexpected answer to {1}."
+
+msgid "err_portainer_yaml"
+msgstr "The Compose file is not valid YAML: {1}"
+
+msgid "err_portainer_missing"
+msgstr "No Portainer stack {1}."
+
+msgid "err_portainer_connect"
+msgstr "Cannot reach {1}: {2}"
 
 msgid "err_hyperv_missing"
 msgstr "Hyper-V is not installed."

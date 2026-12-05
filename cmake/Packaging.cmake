@@ -69,6 +69,7 @@ set(summary_wolng-relay "WOLng module relay: forwards packets to other networks"
 set(summary_wolng-libvirt "WOLng module libvirt: starts and stops libvirt VMs")
 set(summary_wolng-docker-container "WOLng module docker-container: starts and stops Docker containers")
 set(summary_wolng-docker-compose "WOLng module docker-compose: starts and stops Compose stacks")
+set(summary_wolng-docker-portainer "WOLng module docker-portainer: starts, stops and updates Portainer stacks")
 
 include(CPackComponent)
 foreach(component IN LISTS CPACK_COMPONENTS_ALL)

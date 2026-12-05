@@ -163,6 +163,25 @@ TEST(Config, ModulesNotLoaded)
                   .find("stacks = /srv/a\nstacks = /srv/b/*\ncommand = docker-compose -f x\n"),
               std::string::npos);
     EXPECT_FALSE(load("[compose]\ncommand = \"unclosed\n", ModuleNames{"docker-compose"}).errors.empty());
+
+    const ModuleNames portainer{"docker-portainer"};
+    const auto p = load("[portainer]\nenabled = yes\nurl = HTTPS://p:9443\napi_key = pk\nverify_tls = no\ntimeout = 9\n"
+                        "update_timeout = 99\n",
+                        portainer);
+    ASSERT_TRUE(p.errors.empty()) << ids(p).front();
+    EXPECT_EQ(p.config.portainer_enabled, std::optional<bool>(true));
+    EXPECT_EQ(p.config.portainer_url, "HTTPS://p:9443");
+    EXPECT_EQ(p.config.portainer_api_key, "pk");
+    EXPECT_FALSE(p.config.portainer_verify_tls);
+    EXPECT_EQ(p.config.portainer_timeout, 9U);
+    EXPECT_EQ(p.config.portainer_update_timeout, 99U);
+    EXPECT_NE(format_config(p.config, portainer)
+                  .find("[portainer]\nenabled = yes\nurl = HTTPS://p:9443\napi_key = pk\nverify_tls = no\ntimeout = 9\n"
+                        "update_timeout = 99\n"),
+              std::string::npos);
+    EXPECT_EQ(format_config(default_config(), portainer).find("url ="), std::string::npos);
+    EXPECT_EQ(ids(load("[portainer]\nurl = http://p\napi_key = a/b\n", portainer)),
+              (std::vector<std::string>{"err_cfg_portainer_url", "err_secret_name"}));
 }
 
 TEST(Config, Priorities)
@@ -193,7 +212,7 @@ TEST(Config, Priorities)
     EXPECT_EQ(r.config.profile_priority("vbox"), 5U);
     const auto text = format_config(r.config, all_modules());
     EXPECT_NE(text.find("[priority]\nhost = 100\ncommand = 40\nrelay = 1000\nhyperv = 80\nlibvirt = 80\n"
-                        "docker-container = 50\ndocker-compose = 60\nvbox = 5\n"),
+                        "docker-container = 50\ndocker-compose = 60\ndocker-portainer = 55\nvbox = 5\n"),
               std::string::npos)
         << text;
     EXPECT_EQ(ids(load("[priority]\nnobody = 1\nrelay = 1001\n")),

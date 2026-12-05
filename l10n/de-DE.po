@@ -44,6 +44,9 @@ msgstr "[host] mac {1} steht mehrfach in der Liste"
 msgid "err_cfg_protect_empty"
 msgstr "[relay] protect_mode = include braucht mindestens einen protect-Eintrag"
 
+msgid "err_cfg_portainer_url"
+msgstr "[portainer] url muss mit https:// beginnen: {1}"
+
 msgid "err_key_bad_base32"
 msgstr "Der Schlüssel ist kein gültiges Base32."
 
@@ -226,6 +229,30 @@ msgstr "* und ? sind nur im letzten Teil von {1} erlaubt."
 
 msgid "err_compose_missing"
 msgstr "Kein Compose-Projekt {1}."
+
+msgid "err_portainer_key"
+msgstr "Das Geheimnis {1} mit dem Portainer-API-Schlüssel fehlt (wolngd secret set {1} -)."
+
+msgid "err_portainer_auth"
+msgstr "Portainer hat den API-Schlüssel abgelehnt."
+
+msgid "err_portainer"
+msgstr "Portainer antwortete {1}: {2}"
+
+msgid "err_portainer_version"
+msgstr "Portainer {1} ist zu alt; nötig ist {2} oder neuer."
+
+msgid "err_portainer_response"
+msgstr "Unerwartete Antwort von Portainer auf {1}."
+
+msgid "err_portainer_yaml"
+msgstr "Die Compose-Datei ist kein gültiges YAML: {1}"
+
+msgid "err_portainer_missing"
+msgstr "Kein Portainer-Stack {1}."
+
+msgid "err_portainer_connect"
+msgstr "{1} nicht erreichbar: {2}"
 
 msgid "err_hyperv_missing"
 msgstr "Hyper-V ist nicht installiert."

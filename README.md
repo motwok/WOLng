@@ -15,7 +15,7 @@ and restart, protected by a time-based one-time password that also covers the ac
 | Program | Runs on | What it does |
 |---|---|---|
 | `wolng` | Windows, Linux, macOS | Sends a packet with an action and a one-time password |
-| `wolngd` | Windows, Linux, macOS | Service built from modules: shuts down or restarts its host (`host`), forwards packets into other networks (`relay`), controls Docker containers and Compose stacks (`docker-container`, `docker-compose`), Hyper-V VMs on Windows (`hyperv`), libvirt VMs on Linux (`libvirt`) and whatever your own command profiles control |
+| `wolngd` | Windows, Linux, macOS | Service built from modules: shuts down or restarts its host (`host`), forwards packets into other networks (`relay`), controls Docker containers and Compose stacks (`docker-container`, `docker-compose`) and stacks in Portainer (`docker-portainer`), Hyper-V VMs on Windows (`hyperv`), libvirt VMs on Linux (`libvirt`) and whatever your own command profiles control |
 
 ## How it works
 

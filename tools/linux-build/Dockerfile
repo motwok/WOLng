@@ -4,7 +4,7 @@ FROM ubuntu:22.04
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
         g++-12 gcc-12 ninja-build git curl ca-certificates zip unzip tar pkg-config \
-        libssl-dev gettext locales python3 python3-pip libvirt-dev iproute2 systemd \
+        libssl-dev libcurl4-openssl-dev gettext locales python3 python3-pip libvirt-dev iproute2 systemd \
         dpkg-dev rpm file \
     && update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-12 100 \
     && update-alternatives --install /usr/bin/g++ g++ /usr/bin/g++-12 100 \

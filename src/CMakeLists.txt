@@ -188,6 +188,12 @@ wolng_module(wolng_mod_docker_compose modules/docker-compose/compose_backend.cpp
              modules/docker-compose/docker_compose.cpp)
 target_link_libraries(wolng_mod_docker_compose PUBLIC wolng_docker_common)
 wolng_module_binary(docker-compose docker-compose wolng_mod_docker_compose)
+find_package(CURL REQUIRED)
+find_package(yaml-cpp CONFIG REQUIRED)
+wolng_module(wolng_mod_docker_portainer modules/docker-portainer/curl_transport.cpp
+             modules/docker-portainer/docker_portainer.cpp modules/docker-portainer/portainer_backend.cpp)
+target_link_libraries(wolng_mod_docker_portainer PUBLIC CURL::libcurl yaml-cpp::yaml-cpp nlohmann_json::nlohmann_json)
+wolng_module_binary(docker-portainer docker-portainer wolng_mod_docker_portainer)
 
 if(WIN32)
   wolng_module(wolng_mod_hyperv modules/hyperv/hyperv_backend.cpp modules/hyperv/wmi_windows.cpp)

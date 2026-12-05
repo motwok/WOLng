@@ -14,6 +14,7 @@
 | start and stop Hyper-V VMs on Windows | `hyperv` |
 | start and stop libvirt VMs (KVM/QEMU) on Linux | `libvirt` |
 | start and stop Docker containers or Compose stacks | `docker-container`, `docker-compose` |
+| start, stop and update stacks in Portainer | `docker-portainer` |
 | control anything else with your own commands (VirtualBox, scripts) | your own [profiles](Platforms.md#own-profiles) |
 | wake machines in another network, or from the internet | `relay`, on a host in that network |
 
@@ -48,9 +49,9 @@ checksums of all files.
 msiexec /i wolngd-X.Y.Z-x64.msi ADDLOCAL=relay,hyperv /qn
 ```
 
-- Modules: `host` and `command` are always installed. The features `relay`, `hyperv`, `docker_container` and
-  `docker_compose` add modules; `hyperv` is preselected if Hyper-V is installed, the Docker modules if Docker
-  Desktop or Docker Engine is installed. Change them later in *Settings → Apps → WOLng service → Modify*
+- Modules: `host` and `command` are always installed. The features `relay`, `hyperv`, `docker_container`,
+  `docker_compose` and `docker_portainer` add modules; `hyperv` is preselected if Hyper-V is installed,
+  `docker_container` and `docker_compose` if Docker Desktop or Docker Engine is installed. Change them later in *Settings → Apps → WOLng service → Modify*
   or with `msiexec /i <file>.msi ADDLOCAL=<feature>` or `REMOVE=<feature>`; a running service restarts.
 - The service MSI replaces the MSIs of former versions with separate services.
 
@@ -71,6 +72,7 @@ msiexec /i wolngd-X.Y.Z-x64.msi ADDLOCAL=relay,hyperv /qn
 | `wolng-libvirt` | module `libvirt`, needs the libvirt library |
 | `wolng-docker-container` | module `docker-container`, recommends Docker |
 | `wolng-docker-compose` | module `docker-compose`, needs the Compose plugin |
+| `wolng-docker-portainer` | module `docker-portainer`, needs libcurl |
 | `wolng-common` | translations and license; installed automatically with the others |
 
 Debian, Ubuntu and derivatives:
@@ -121,7 +123,7 @@ sudo installer -pkg wolngd-X.Y.Z-macos-arm64.pkg -target /
 - Programs go to `/usr/local/bin`, translations and modules to `/usr/local/lib/wolng`.
 - Modules: choose them under *Customize* in the installer; the Docker modules are preselected if Docker
   Desktop is installed. From the terminal, select them with `-applyChoiceChangesXML` (choice ids `relay`,
-  `docker-container`, `docker-compose`). Installing again with another choice restarts the service.
+  `docker-container`, `docker-compose`, `docker-portainer`). Installing again with another choice restarts the service.
 - Configuration, keys, secrets and grants live in `/Library/Application Support/WOLng` (owned by root,
   mode 0700).
 - The LaunchDaemon in `/Library/LaunchDaemons` is loaded during installation and runs as root.
