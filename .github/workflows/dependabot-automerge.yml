@@ -1,7 +1,7 @@
 name: Dependabot auto-merge
 
-# Merges done with GITHUB_TOKEN start no workflow, so the build is started
-# here right after merging.
+# Merges and pushes done with GITHUB_TOKEN start no workflow, so the build is
+# started here: on master after merging, on a PR branch after updating it.
 on:
   schedule:
     - cron: '30 4 * * *'
@@ -16,12 +16,33 @@ jobs:
   merge:
     runs-on: ubuntu-latest
     steps:
-      - name: Merge green Dependabot PRs, then build
+      - name: Merge green Dependabot PRs, update the ones behind master
         run: |
           merged=0
-          for pr in $(gh pr list --repo "$REPO" --author 'app/dependabot' --state open \
-              --json number,mergeStateStatus --jq '.[] | select(.mergeStateStatus == "CLEAN") | .number'); do
-            gh pr merge --repo "$REPO" --squash --delete-branch "$pr" && merged=1
+          for pr in $(gh pr list --repo "$REPO" --author 'app/dependabot' --state open --json number \
+              --jq '.[].number'); do
+            # The merge state is computed lazily; ask until it is known.
+            for _ in 1 2 3 4 5 6; do
+              read -r state head branch < <(gh pr view --repo "$REPO" "$pr" \
+                  --json mergeStateStatus,headRefOid,headRefName \
+                  --jq '"\(.mergeStateStatus) \(.headRefOid) \(.headRefName)"')
+              [ "$state" != UNKNOWN ] && break
+              sleep 10
+            done
+            echo "PR #$pr: $state"
+            case "$state" in
+              CLEAN)
+                gh pr merge --repo "$REPO" --squash --delete-branch "$pr" && merged=1 ;;
+              BEHIND)
+                # Merge master into the branch, then build it; merged on the next run.
+                gh api -X PUT "repos/$REPO/pulls/$pr/update-branch" -f expected_head_sha="$head" >/dev/null \
+                  || continue
+                for _ in $(seq 30); do
+                  sleep 10
+                  [ "$(gh pr view --repo "$REPO" "$pr" --json headRefOid --jq .headRefOid)" != "$head" ] && break
+                done
+                gh workflow run build.yml --repo "$REPO" --ref "$branch" ;;
+            esac
           done
           [ "$merged" = 0 ] || gh workflow run build.yml --repo "$REPO" --ref master
         env:
