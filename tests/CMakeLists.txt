@@ -21,6 +21,7 @@ set(WOLNG_UNIT_TESTS
   unit/test_otp.cpp
   unit/test_packet.cpp
   unit/test_profile.cpp
+  unit/test_portainer.cpp
   unit/test_posix.cpp
   unit/test_rate_limit.cpp
   unit/test_replay.cpp
@@ -35,7 +36,7 @@ set(WOLNG_UNIT_TESTS
   unit/test_windows.cpp)
 
 set(WOLNG_TESTED_LIBS
-    wolng_modules,wolng_mod_host,wolng_mod_relay,wolng_mod_command,wolng_mod_docker_container,wolng_mod_docker_compose,wolng_docker_common,wolng_mod_hyperv,wolng_sender_sdk,wolng_service)
+    wolng_modules,wolng_mod_host,wolng_mod_relay,wolng_mod_command,wolng_mod_docker_container,wolng_mod_docker_compose,wolng_mod_docker_portainer,wolng_docker_common,wolng_mod_hyperv,wolng_sender_sdk,wolng_service)
 if(TARGET wolng_mod_libvirt)
   set(WOLNG_TESTED_LIBS wolng_mod_libvirt,${WOLNG_TESTED_LIBS})
 endif()

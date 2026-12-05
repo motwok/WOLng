@@ -18,5 +18,13 @@ its cryptography library, which are not part of the WOLng packages:
   distribution as a package dependency;
 - macOS: CommonCrypto, part of macOS.
 
+The Docker modules also contain:
+
+- nlohmann/json, MIT license, Copyright (c) Niels Lohmann (docker-container,
+  docker-compose, docker-portainer);
+- yaml-cpp, MIT license, Copyright (c) Jesse Beder (docker-portainer);
+- libcurl, curl license (MIT/X derivative), Copyright (c) Daniel Stenberg
+  (docker-portainer on Windows; Linux and macOS use the libcurl of the system).
+
 GoogleTest (BSD-3-Clause, Copyright Google Inc.) is used to build the tests
 only and is not contained in any package.

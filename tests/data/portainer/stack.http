@@ -1,0 +1,8 @@
+HTTP/1.1 200 OK
+Content-Security-Policy: script-src 'self' https://js.hsforms.net https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; object-src 'none'; frame-ancestors 'none'; frame-src https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/
+Content-Type: application/json
+X-Content-Type-Options: nosniff
+Date: Sat, 05 Dec 2026 00:01:19 GMT
+Content-Length: 635
+
+{"Id":1,"Name":"demo","Type":2,"EndpointId":1,"SwarmId":"","EntryPoint":"docker-compose.yml","Env":[{"name":"A","value":"1"}],"ResourceControl":{"Id":1,"ResourceId":"1_demo","SubResourceIds":[],"Type":6,"UserAccesses":[],"TeamAccesses":[],"Public":false,"AdministratorsOnly":true,"System":false},"Status":1,"DeploymentStartStatus":0,"ProjectPath":"/data/compose/1","CreationDate":1796428856,"CreatedBy":"admin","UpdateDate":0,"UpdatedBy":"","AdditionalFiles":null,"AutoUpdate":null,"Option":null,"GitConfig":null,"FromAppTemplate":false,"Namespace":"","DeploymentStatus":[{"Status":3,"Time":1796428856},{"Status":1,"Time":1796428856}]}

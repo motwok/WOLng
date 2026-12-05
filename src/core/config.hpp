@@ -117,6 +117,12 @@ struct ServiceConfig {
     std::string docker_socket = default_docker_socket();
     std::uint32_t docker_timeout = 60;
     std::uint32_t docker_update_timeout = 600; // UPD-1
+    std::optional<bool> portainer_enabled;
+    std::string portainer_url;                   // PORT-1, empty: no targets
+    std::string portainer_api_key = "portainer"; // name of the secret (PORT-2)
+    bool portainer_verify_tls = true;
+    std::uint32_t portainer_timeout = 60;
+    std::uint32_t portainer_update_timeout = 600;
 
     // [priority]: module or profile name -> 0..1000 (MOD-2)
     std::map<std::string, std::uint32_t> priority;
