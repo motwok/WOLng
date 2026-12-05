@@ -58,7 +58,8 @@ into its network. The MAC in the packet only selects the target.
 
 ## Docker
 
-Both Docker modules use the Docker Engine API on `[docker] socket` (no Docker CLI needed).
+`docker-container` uses the Docker Engine API on `[docker] socket` (no Docker CLI needed),
+`docker-compose` the Compose CLI with that socket, `docker-portainer` only the Portainer API.
 
 ### Containers
 

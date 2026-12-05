@@ -65,11 +65,13 @@ Labels are set automatically from Conventional Commit titles (`feat:`, `fix:`, `
 
 ## Dependency updates
 
-At run time WOLng depends only on the operating system and its cryptography library (CNG, OpenSSL
-libcrypto, CommonCrypto); security fixes for those come with the operating system's own updates. Dependabot
-keeps the GitHub Actions and the test framework current; it waits **3 days** after a new version appears
-before proposing it (cooldown), and an update is merged only with a green build. Such updates change only
-CI or tests and release nothing on their own.
+At run time WOLng depends on the operating system and its cryptography library (CNG, OpenSSL
+libcrypto, CommonCrypto); security fixes for those come with the operating system's own updates. The module
+`docker-portainer` uses libcurl (Linux and macOS: the system's) and yaml-cpp, the Docker modules
+nlohmann/json; these come from vcpkg and are built in. Dependabot keeps the GitHub Actions and the vcpkg
+baseline current; it waits **3 days** after a new version appears before proposing it (cooldown), and an
+update is merged only with a green build. Updates release nothing on their own; the next release ships
+them.
 
 ## Rollback
 

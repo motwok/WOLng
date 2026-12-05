@@ -1,7 +1,7 @@
 # Security Policy
 
-The WOLng services run as LocalSystem or root, accept packets from the network and can start, shut down
-and restart virtual machines and computers. That makes them security-sensitive by nature, and reports are
+The WOLng service runs as LocalSystem or root, accept packets from the network and can start, shut down
+and restart virtual machines and computers. That makes it security-sensitive by nature, and reports are
 taken seriously.
 
 ## Reporting a vulnerability
@@ -46,30 +46,40 @@ the newest one.
 ## Automatic dependency releases
 
 Updates of WOLng's dependencies are merged automatically once their checks pass. At run time WOLng uses
-only the operating system and its cryptography library, which the operating system updates; the
-automatic updates cover the build tools and the test framework. Details:
+the operating system and its cryptography library, which the operating system updates; the module
+`docker-portainer` also uses libcurl (on Linux and macOS the one of the system) and yaml-cpp, and the
+Docker modules nlohmann/json. The automatic updates cover these libraries, the build tools and the test
+framework. Details:
 [RELEASING.md](RELEASING.md#dependency-updates).
 
 ## Known limits (by design)
 
 These are documented properties of the protocol, **not** vulnerabilities on their own:
 
-- **Replay within the time window:** there is deliberately no replay lock. A captured valid packet can be
-  sent again while its code is valid (with the default window of one step on each side up to 90 s) and
-  acts again.
-- **Guessing:** a 6-digit code can be guessed with a probability of about 3 in 10^6 per attempt with the
-  default window; failed attempts are rate-limited per source address. UDP source addresses can be
-  forged, so an attacker can also use up the rate limit of another sender.
+- **Replay:** the service remembers every accepted packet with a password while its code is valid and
+  drops the same packet again (`replayed`); for that time after its start it drops all packets with a
+  password (`startup_window`). The MAC is not part of the code, though: within the time window a captured
+  packet can be sent again with another MAC to another target that grants the same key, or to another
+  service, since each service remembers only its own packets.
+- **Guessing:** a 6-digit code can be guessed with a probability of about 2 in 10^5 per attempt with the
+  default window (every one of the seven actions counts as a hit); failed attempts are rate-limited per
+  source address and in total. UDP source addresses can be forged, so an attacker can also use up the rate
+  limit of another sender or the total one and block packets with a password for a while.
 - **Start without password:** if a target allows it, anyone who can reach the service can start it.
 - **One key, many targets:** whoever holds a key can perform every action on every target that grants it.
 - **Authenticator apps** can produce codes for "start" only.
 - The **sender's key file** is protected like an SSH key: only the user (and on Windows SYSTEM and
   administrators) may read it; WOLng refuses to use it otherwise.
-- For Docker targets the services use the **Docker Engine API** through the daemon socket, which is
-  equivalent to root on that host. They only start, stop, kill and restart existing containers and Compose
-  stacks; they never create, remove or recreate containers. Anyone who can set the labels
-  `de.mo2000.wolng.mac` or `de.mo2000.wolng.stack.mac` on a container chooses which MAC reaches it; the
-  action still needs a key the target grants.
+- **Modules** run inside the service with its rights. It loads them only from its protected modules
+  folder and only from the same release.
+- For Docker targets the service uses the **Docker Engine API** through the daemon socket and the
+  **Compose CLI**, which are equivalent to root on that host. It starts, stops, kills and restarts containers and
+  stacks; Compose stacks come up as their Compose file says, and `update` pulls images and recreates a
+  container with its own settings. It never creates a container from settings of its own. Anyone who can set the labels `de.mo2000.wolng.mac` or
+  `de.mo2000.wolng.stack.mac` on a container or in a stack file chooses which MAC reaches it; the action
+  still needs a key the target grants.
+- The **Portainer API key** is stored as a secret, never in the configuration, and acts with the rights
+  of its Portainer user. `verify_tls = no` makes the connection open to a man in the middle.
 - The **relay** forwards packets for MAC addresses it does not protect without checking them, and accepts
   packets from the internet if it is reachable from there.
 - Service keys are stored in `HKLM\SOFTWARE\WOLng` (encrypted with DPAPI for the machine) or in

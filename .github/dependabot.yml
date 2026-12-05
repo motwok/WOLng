@@ -9,7 +9,7 @@ updates:
     labels: [dependencies]
     commit-message:
       prefix: "chore(ci)"
-  # Test-only dependencies (GoogleTest) from vcpkg.json.
+  # Libraries and GoogleTest from vcpkg.json.
   - package-ecosystem: vcpkg
     directory: /
     schedule:
