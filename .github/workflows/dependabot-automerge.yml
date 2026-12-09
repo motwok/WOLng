@@ -1,8 +1,7 @@
 name: Dependabot auto-merge
 
 # Merges done with GITHUB_TOKEN start no workflow, so the build is started
-# here right after merging. A PR behind master is rebased by Dependabot itself,
-# so that its checks run as usual; it is merged on a later run.
+# here right after merging.
 on:
   schedule:
     - cron: '30 4 * * *'
@@ -17,22 +16,12 @@ jobs:
   merge:
     runs-on: ubuntu-latest
     steps:
-      - name: Merge green Dependabot PRs, rebase the ones behind master
+      - name: Merge green Dependabot PRs, then build
         run: |
           merged=0
-          for pr in $(gh pr list --repo "$REPO" --author 'app/dependabot' --state open --json number \
-              --jq '.[].number'); do
-            # The merge state is computed lazily; ask until it is known.
-            for _ in 1 2 3 4 5 6; do
-              state=$(gh pr view --repo "$REPO" "$pr" --json mergeStateStatus --jq .mergeStateStatus)
-              [ "$state" != UNKNOWN ] && break
-              sleep 10
-            done
-            echo "PR #$pr: $state"
-            case "$state" in
-              CLEAN) gh pr merge --repo "$REPO" --squash --delete-branch "$pr" && merged=1 ;;
-              BEHIND) gh pr comment --repo "$REPO" "$pr" --body '@dependabot rebase' ;;
-            esac
+          for pr in $(gh pr list --repo "$REPO" --author 'app/dependabot' --state open \
+              --json number,mergeStateStatus --jq '.[] | select(.mergeStateStatus == "CLEAN") | .number'); do
+            gh pr merge --repo "$REPO" --squash --delete-branch "$pr" && merged=1
           done
           [ "$merged" = 0 ] || gh workflow run build.yml --repo "$REPO" --ref master
         env:
