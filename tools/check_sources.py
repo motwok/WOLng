@@ -1,6 +1,22 @@
 #!/usr/bin/env python3
+# Copyright (c) Emmo "mo2000" Emminghaus, mo2000 at mo2000 dot de
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published
+# by the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+#
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Source checks for CI: SPDX header (BLD-8), no raw non-ASCII characters outside the catalogs (BLD-7),
+
+"""Source checks for CI: license header (BLD-8), no raw non-ASCII characters outside the catalogs (BLD-7),
 and catalogs with the same keys and placeholders, every key used in src/, no percent sign (L10N-4)."""
 import re
 import subprocess
@@ -8,7 +24,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SPDX = "SPDX-License-Identifier: AGPL-3.0-or-later"
+HEADER = (b'Copyright (c) Emmo "mo2000" Emminghaus, mo2000 at mo2000 dot de', b"SPDX-License-Identifier: AGPL-3.0-or-later")
 CODE_SUFFIXES = {".cpp", ".hpp", ".h", ".in", ".cmake", ".py", ".sh", ".ps1", ".cmd", ".txt", ".mc", ".wxs"}
 CATALOG_DIRS = ("l10n/",)
 
@@ -19,7 +35,7 @@ def tracked_files() -> list[str]:
     return [line for line in out.splitlines() if line]
 
 
-def needs_spdx(path: str) -> bool:
+def needs_header(path: str) -> bool:
     p = Path(path)
     if path.startswith(("src/", "tests/", "tools/", "cmake/", "packaging/", "l10n/")) or p.name == "CMakeLists.txt":
         return p.suffix in CODE_SUFFIXES or p.suffix == ".po" or p.name == "Dockerfile"
@@ -48,8 +64,8 @@ def main() -> int:
         if not full.is_file():
             continue
         data = full.read_bytes()
-        if needs_spdx(path) and SPDX.encode() not in data[:400]:
-            errors.append(f"{path}: missing SPDX header")
+        if needs_header(path) and not all(h in data[:1500] for h in HEADER):
+            errors.append(f"{path}: missing license header")
         if path.startswith(("src/", "tests/", "tools/", "cmake/", "packaging/")) and not path.startswith(CATALOG_DIRS):
             for number, line in enumerate(data.split(b"\n"), 1):
                 if any(b > 0x7F for b in line):
