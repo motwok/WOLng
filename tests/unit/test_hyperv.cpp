@@ -3,7 +3,9 @@
 #include "unit/fakes.hpp"
 
 #if defined(_WIN32)
+#include "modules/hyperv/wmi_windows.hpp"
 #include "platform/windows/api.hpp"
+#include <wbemidl.h>
 #endif
 
 #include <gtest/gtest.h>
@@ -305,5 +307,404 @@ TEST(HyperVPlatforms, Access)
     const auto session = connect_hyperv();
     EXPECT_TRUE(session || session.error().id != "err_hyperv_access");
     api = saved;
+}
+#endif
+
+#if defined(_WIN32)
+namespace {
+
+// Records of 8 bytes whose copy fails: SafeArrayGetElement then fails.
+class FailingRecord final : public IRecordInfo {
+public:
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** out) override
+    {
+        if (riid == IID_IUnknown || riid == IID_IRecordInfo) {
+            *out = this;
+            return S_OK;
+        }
+        *out = nullptr;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return 2; }
+    ULONG STDMETHODCALLTYPE Release() override { return 1; }
+    HRESULT STDMETHODCALLTYPE RecordInit(PVOID) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE RecordClear(PVOID) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE RecordCopy(PVOID, PVOID) override { return E_FAIL; }
+    HRESULT STDMETHODCALLTYPE GetGuid(GUID*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE GetName(BSTR*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE GetSize(ULONG* size) override
+    {
+        *size = 8;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetTypeInfo(ITypeInfo**) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE GetField(PVOID, LPCOLESTR, VARIANT*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE GetFieldNoCopy(PVOID, LPCOLESTR, VARIANT*, PVOID*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE PutField(ULONG, PVOID, LPCOLESTR, VARIANT*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE PutFieldNoCopy(ULONG, PVOID, LPCOLESTR, VARIANT*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE GetFieldNames(ULONG*, BSTR*) override { return E_NOTIMPL; }
+    BOOL STDMETHODCALLTYPE IsMatchingType(IRecordInfo*) override { return FALSE; }
+    PVOID STDMETHODCALLTYPE RecordCreate() override { return nullptr; }
+    HRESULT STDMETHODCALLTYPE RecordCreateCopy(PVOID, PVOID*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE RecordDestroy(PVOID) override { return S_OK; }
+};
+
+VARIANT scalar(VARTYPE type, std::int64_t value)
+{
+    VARIANT v;
+    VariantInit(&v);
+    v.vt = type;
+    v.llVal = value;
+    return v;
+}
+
+VARIANT array_of(VARTYPE type, const std::vector<std::int64_t>& values)
+{
+    VARIANT v;
+    VariantInit(&v);
+    v.vt = static_cast<VARTYPE>(VT_ARRAY | type);
+    v.parray = SafeArrayCreateVector(type, 0, static_cast<ULONG>(values.size()));
+    for (LONG i = 0; i < static_cast<LONG>(values.size()); ++i) {
+        auto value = values[static_cast<std::size_t>(i)];
+        SafeArrayPutElement(v.parray, &i, &value);
+    }
+    return v;
+}
+
+} // namespace
+
+TEST(HyperVWmiValue, Scalars)
+{
+    VARIANT text;
+    VariantInit(&text);
+    text.vt = VT_BSTR;
+    text.bstrVal = SysAllocString(L"vm");
+    EXPECT_EQ(wmi_value(text), WmiValue(std::string("vm")));
+    VariantClear(&text);
+
+    VARIANT flag = scalar(VT_BOOL, 0);
+    flag.boolVal = VARIANT_TRUE;
+    EXPECT_EQ(wmi_value(flag), WmiValue(true));
+    flag.boolVal = VARIANT_FALSE;
+    EXPECT_EQ(wmi_value(flag), WmiValue(false));
+
+    EXPECT_EQ(wmi_value(scalar(VT_I4, 2)), WmiValue(std::int64_t{2}));
+    EXPECT_EQ(wmi_value(scalar(VT_UI1, 7)), WmiValue(std::int64_t{7}));
+    EXPECT_EQ(wmi_value(scalar(VT_UI8, 9)), WmiValue(std::int64_t{9}));
+    EXPECT_EQ(wmi_value(scalar(VT_NULL, 0)), WmiValue(std::monostate{}));
+}
+
+TEST(HyperVWmiValue, Arrays)
+{
+    VARIANT numbers = array_of(VT_I4, {2, 3});
+    EXPECT_EQ(wmi_value(numbers), WmiValue(std::vector<std::int64_t>{2, 3}));
+    VariantClear(&numbers);
+
+    VARIANT texts;
+    VariantInit(&texts);
+    texts.vt = VT_ARRAY | VT_BSTR;
+    texts.parray = SafeArrayCreateVector(VT_BSTR, 0, 1);
+    EXPECT_EQ(wmi_value(texts), WmiValue(std::monostate{}));
+    VariantClear(&texts);
+
+    VARIANT missing;
+    VariantInit(&missing);
+    missing.vt = VT_ARRAY | VT_I4;
+    missing.parray = nullptr;
+    EXPECT_EQ(wmi_value(missing), WmiValue(std::monostate{}));
+
+    SAFEARRAYBOUND bounds[2] = {{1, 0}, {1, 0}};
+    VARIANT square;
+    VariantInit(&square);
+    square.vt = VT_ARRAY | VT_I4;
+    square.parray = SafeArrayCreate(VT_I4, 2, bounds);
+    EXPECT_EQ(wmi_value(square), WmiValue(std::monostate{}));
+    VariantClear(&square);
+
+    FailingRecord record;
+    SAFEARRAYBOUND one{1, 0};
+    VARIANT records;
+    VariantInit(&records);
+    records.vt = VT_ARRAY | VT_I8;
+    records.parray = SafeArrayCreateEx(VT_RECORD, 1, &one, &record);
+    EXPECT_EQ(wmi_value(records), WmiValue(std::monostate{}));
+    SafeArrayDestroy(records.parray);
+}
+#endif
+
+#if defined(_WIN32)
+namespace {
+
+// Fake WMI behind CoCreateInstance for the failures real WMI never gives. The objects live on the stack;
+// reference counting is not needed.
+#define WOLNG_NOT_IMPLEMENTED(...)                                                                                     \
+    HRESULT STDMETHODCALLTYPE __VA_ARGS__ override                                                                     \
+    {                                                                                                                  \
+        return E_NOTIMPL;                                                                                              \
+    }
+
+class FakeObject final : public IWbemClassObject {
+public:
+    bool begin_fails = false;
+    FakeObject* in_parameters = nullptr; // GetMethod
+    bool spawn_fails = false;
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** out) override
+    {
+        if (riid == IID_IUnknown || riid == IID_IWbemClassObject) {
+            *out = this;
+            return S_OK;
+        }
+        *out = nullptr;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return 2; }
+    ULONG STDMETHODCALLTYPE Release() override { return 1; }
+    HRESULT STDMETHODCALLTYPE Get(LPCWSTR, LONG, VARIANT* value, CIMTYPE*, LONG*) override
+    {
+        if (value != nullptr) {
+            VariantInit(value);
+            value->vt = VT_NULL;
+        }
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE BeginEnumeration(LONG) override { return begin_fails ? E_FAIL : S_OK; }
+    HRESULT STDMETHODCALLTYPE Next(LONG, BSTR*, VARIANT*, CIMTYPE*, LONG*) override { return WBEM_S_NO_MORE_DATA; }
+    HRESULT STDMETHODCALLTYPE EndEnumeration() override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE SpawnInstance(LONG, IWbemClassObject** out) override
+    {
+        *out = nullptr;
+        return spawn_fails ? E_FAIL : E_NOTIMPL;
+    }
+    HRESULT STDMETHODCALLTYPE GetMethod(LPCWSTR, LONG, IWbemClassObject** in, IWbemClassObject** out) override
+    {
+        *in = in_parameters;
+        if (out != nullptr) {
+            *out = nullptr;
+        }
+        return S_OK;
+    }
+    WOLNG_NOT_IMPLEMENTED(GetQualifierSet(IWbemQualifierSet**))
+    WOLNG_NOT_IMPLEMENTED(Put(LPCWSTR, LONG, VARIANT*, CIMTYPE))
+    WOLNG_NOT_IMPLEMENTED(Delete(LPCWSTR))
+    WOLNG_NOT_IMPLEMENTED(GetNames(LPCWSTR, LONG, VARIANT*, SAFEARRAY**))
+    WOLNG_NOT_IMPLEMENTED(GetPropertyQualifierSet(LPCWSTR, IWbemQualifierSet**))
+    WOLNG_NOT_IMPLEMENTED(Clone(IWbemClassObject**))
+    WOLNG_NOT_IMPLEMENTED(GetObjectText(LONG, BSTR*))
+    WOLNG_NOT_IMPLEMENTED(SpawnDerivedClass(LONG, IWbemClassObject**))
+    WOLNG_NOT_IMPLEMENTED(CompareTo(LONG, IWbemClassObject*))
+    WOLNG_NOT_IMPLEMENTED(GetPropertyOrigin(LPCWSTR, BSTR*))
+    WOLNG_NOT_IMPLEMENTED(InheritsFrom(LPCWSTR))
+    WOLNG_NOT_IMPLEMENTED(PutMethod(LPCWSTR, LONG, IWbemClassObject*, IWbemClassObject*))
+    WOLNG_NOT_IMPLEMENTED(DeleteMethod(LPCWSTR))
+    WOLNG_NOT_IMPLEMENTED(BeginMethodEnumeration(LONG))
+    WOLNG_NOT_IMPLEMENTED(NextMethod(LONG, BSTR*, IWbemClassObject**, IWbemClassObject**))
+    WOLNG_NOT_IMPLEMENTED(EndMethodEnumeration())
+    WOLNG_NOT_IMPLEMENTED(GetMethodQualifierSet(LPCWSTR, IWbemQualifierSet**))
+    WOLNG_NOT_IMPLEMENTED(GetMethodOrigin(LPCWSTR, BSTR*))
+};
+
+// Yields its object on every Next.
+class FakeEnum final : public IEnumWbemClassObject {
+public:
+    FakeObject* object = nullptr;
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** out) override
+    {
+        if (riid == IID_IUnknown || riid == IID_IEnumWbemClassObject) {
+            *out = this;
+            return S_OK;
+        }
+        *out = nullptr;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return 2; }
+    ULONG STDMETHODCALLTYPE Release() override { return 1; }
+    HRESULT STDMETHODCALLTYPE Next(LONG, ULONG, IWbemClassObject** objects, ULONG* count) override
+    {
+        objects[0] = object;
+        *count = 1;
+        return S_OK;
+    }
+    WOLNG_NOT_IMPLEMENTED(Reset())
+    WOLNG_NOT_IMPLEMENTED(NextAsync(ULONG, IWbemObjectSink*))
+    WOLNG_NOT_IMPLEMENTED(Clone(IEnumWbemClassObject**))
+    WOLNG_NOT_IMPLEMENTED(Skip(LONG, ULONG))
+};
+
+class FakeServices final : public IWbemServices, public IClientSecurity {
+public:
+    bool secure = true; // without IClientSecurity, CoSetProxyBlanket fails
+    FakeEnum* found = nullptr;
+    FakeEnum* events = nullptr;
+    FakeObject* object = nullptr; // GetObject
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** out) override
+    {
+        if (riid == IID_IUnknown || riid == IID_IWbemServices) {
+            *out = static_cast<IWbemServices*>(this);
+            return S_OK;
+        }
+        if (riid == IID_IClientSecurity && secure) {
+            *out = static_cast<IClientSecurity*>(this);
+            return S_OK;
+        }
+        *out = nullptr;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return 2; }
+    ULONG STDMETHODCALLTYPE Release() override { return 1; }
+    HRESULT STDMETHODCALLTYPE SetBlanket(IUnknown*, DWORD, DWORD, OLECHAR*, DWORD, DWORD, void*, DWORD) override
+    {
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE QueryBlanket(IUnknown*, DWORD*, DWORD*, OLECHAR**, DWORD*, DWORD*, void**,
+                                           DWORD*) override
+    {
+        return E_NOTIMPL;
+    }
+    WOLNG_NOT_IMPLEMENTED(CopyProxy(IUnknown*, IUnknown**))
+    HRESULT STDMETHODCALLTYPE ExecQuery(BSTR, BSTR, LONG, IWbemContext*, IEnumWbemClassObject** out) override
+    {
+        *out = found;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE ExecNotificationQuery(BSTR, BSTR, LONG, IWbemContext*,
+                                                    IEnumWbemClassObject** out) override
+    {
+        *out = events;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetObject(BSTR, LONG, IWbemContext*, IWbemClassObject** out, IWbemCallResult**) override
+    {
+        *out = object;
+        return S_OK;
+    }
+    WOLNG_NOT_IMPLEMENTED(OpenNamespace(const BSTR, LONG, IWbemContext*, IWbemServices**, IWbemCallResult**))
+    WOLNG_NOT_IMPLEMENTED(CancelAsyncCall(IWbemObjectSink*))
+    WOLNG_NOT_IMPLEMENTED(QueryObjectSink(LONG, IWbemObjectSink**))
+    WOLNG_NOT_IMPLEMENTED(GetObjectAsync(const BSTR, LONG, IWbemContext*, IWbemObjectSink*))
+    WOLNG_NOT_IMPLEMENTED(PutClass(IWbemClassObject*, LONG, IWbemContext*, IWbemCallResult**))
+    WOLNG_NOT_IMPLEMENTED(PutClassAsync(IWbemClassObject*, LONG, IWbemContext*, IWbemObjectSink*))
+    WOLNG_NOT_IMPLEMENTED(DeleteClass(const BSTR, LONG, IWbemContext*, IWbemCallResult**))
+    WOLNG_NOT_IMPLEMENTED(DeleteClassAsync(const BSTR, LONG, IWbemContext*, IWbemObjectSink*))
+    WOLNG_NOT_IMPLEMENTED(CreateClassEnum(const BSTR, LONG, IWbemContext*, IEnumWbemClassObject**))
+    WOLNG_NOT_IMPLEMENTED(CreateClassEnumAsync(const BSTR, LONG, IWbemContext*, IWbemObjectSink*))
+    WOLNG_NOT_IMPLEMENTED(PutInstance(IWbemClassObject*, LONG, IWbemContext*, IWbemCallResult**))
+    WOLNG_NOT_IMPLEMENTED(PutInstanceAsync(IWbemClassObject*, LONG, IWbemContext*, IWbemObjectSink*))
+    WOLNG_NOT_IMPLEMENTED(DeleteInstance(const BSTR, LONG, IWbemContext*, IWbemCallResult**))
+    WOLNG_NOT_IMPLEMENTED(DeleteInstanceAsync(const BSTR, LONG, IWbemContext*, IWbemObjectSink*))
+    WOLNG_NOT_IMPLEMENTED(CreateInstanceEnum(const BSTR, LONG, IWbemContext*, IEnumWbemClassObject**))
+    WOLNG_NOT_IMPLEMENTED(CreateInstanceEnumAsync(const BSTR, LONG, IWbemContext*, IWbemObjectSink*))
+    WOLNG_NOT_IMPLEMENTED(ExecQueryAsync(const BSTR, const BSTR, LONG, IWbemContext*, IWbemObjectSink*))
+    WOLNG_NOT_IMPLEMENTED(ExecNotificationQueryAsync(const BSTR, const BSTR, LONG, IWbemContext*, IWbemObjectSink*))
+    WOLNG_NOT_IMPLEMENTED(ExecMethod(const BSTR, const BSTR, LONG, IWbemContext*, IWbemClassObject*, IWbemClassObject**,
+                                     IWbemCallResult**))
+    WOLNG_NOT_IMPLEMENTED(ExecMethodAsync(const BSTR, const BSTR, LONG, IWbemContext*, IWbemClassObject*,
+                                          IWbemObjectSink*))
+};
+
+class FakeLocator final : public IWbemLocator {
+public:
+    FakeServices* services = nullptr;
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** out) override
+    {
+        if (riid == IID_IUnknown || riid == IID_IWbemLocator) {
+            *out = this;
+            return S_OK;
+        }
+        *out = nullptr;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return 2; }
+    ULONG STDMETHODCALLTYPE Release() override { return 1; }
+    HRESULT STDMETHODCALLTYPE ConnectServer(const BSTR, const BSTR, const BSTR, const BSTR, LONG, const BSTR,
+                                            IWbemContext*, IWbemServices** out) override
+    {
+        *out = services;
+        return S_OK;
+    }
+};
+
+#undef WOLNG_NOT_IMPLEMENTED
+
+FakeLocator* fake_locator = nullptr;
+
+HRESULT WINAPI create_fake(REFCLSID, LPUNKNOWN, DWORD, REFIID, LPVOID* out)
+{
+    *out = static_cast<IWbemLocator*>(fake_locator);
+    return S_OK;
+}
+
+struct FakeWmi : ::testing::Test {
+    FakeObject object;
+    FakeObject in_parameters;
+    FakeEnum found;
+    FakeEnum events;
+    FakeServices services;
+    FakeLocator locator;
+    WinApi saved = win_api();
+
+    void SetUp() override
+    {
+        found.object = &object;
+        events.object = &object;
+        services.found = &found;
+        services.events = &events;
+        services.object = &object;
+        locator.services = &services;
+        fake_locator = &locator;
+        win_api().CoCreateInstance = create_fake;
+    }
+    void TearDown() override { win_api() = saved; }
+
+    std::unique_ptr<WmiSession> session()
+    {
+        auto s = connect_wmi();
+        EXPECT_TRUE(s);
+        return s ? std::move(*s) : nullptr;
+    }
+};
+
+} // namespace
+
+TEST_F(FakeWmi, ProxyBlanketFails)
+{
+    services.secure = false;
+    const auto s = connect_wmi();
+    ASSERT_FALSE(s);
+    EXPECT_EQ(s.error().args.at(0), "CoSetProxyBlanket");
+}
+
+TEST_F(FakeWmi, EnumerationFails)
+{
+    object.begin_fails = true;
+    auto s = session();
+    ASSERT_TRUE(s);
+    const auto result = s->query("SELECT * FROM Msvm_ComputerSystem");
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().args.at(0), "BeginEnumeration");
+}
+
+TEST_F(FakeWmi, SpawnInstanceFails)
+{
+    in_parameters.spawn_fails = true;
+    object.in_parameters = &in_parameters;
+    auto s = session();
+    ASSERT_TRUE(s);
+    const auto out =
+        s->call("\\\\.\\root\\virtualization\\v2:Msvm_ComputerSystem.Name=\"x\"", "RequestStateChange", {});
+    ASSERT_FALSE(out);
+    EXPECT_EQ(out.error().args.at(0), "SpawnInstance");
+}
+
+TEST_F(FakeWmi, EventWithoutTargetInstance)
+{
+    auto s = session();
+    ASSERT_TRUE(s);
+    const auto job = s->wait_job("job");
+    ASSERT_FALSE(job);
+    EXPECT_EQ(job.error().args.at(0), "TargetInstance");
 }
 #endif

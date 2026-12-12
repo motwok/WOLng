@@ -26,6 +26,20 @@ jobs:
           "$RUNNER_TEMP/venv/bin/pip" install -q "clang-format==22.1.*"
           git ls-files '*.cpp' '*.hpp' | xargs "$RUNNER_TEMP/venv/bin/clang-format" --dry-run --Werror
 
+  # A change to src/ merges only with a test VM run (Hyper-V, broken WMI) of exactly that code, committed in
+  # tests/coverage-data (spec TST-4). Branch protection requires an up-to-date branch, so the code checked
+  # here is the code that lands.
+  vm-test:
+    name: VM test is current
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Compare the VM run with the code
+        run: python3 tools/check_vm_coverage.py --base "${{ github.event.pull_request.base.sha }}"
+
   tests:
     name: Tests (${{ matrix.os }}, ${{ matrix.arch }})
     strategy:
