@@ -43,10 +43,7 @@ public:
     void perform(const Target&, const Mac&, const Request&, std::function<void(Outcome)> done) override;
     void handle(const Datagram& d, const PacketParse& parse, Event event) override;
     void list(std::function<void(Expected<std::vector<Target>>)> done) override;
-    void state(const Target&, std::function<void(Expected<std::string>)> done) override
-    {
-        done(std::string("-"));
-    }
+    void state(const Target&, std::function<void(Expected<std::string>)> done) override { done(std::string("-")); }
 
 private:
     static Target target_of(const MultiplexGroup& group);

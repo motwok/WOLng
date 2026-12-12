@@ -598,9 +598,9 @@ std::map<std::string, std::string> sections_of(const std::string& text)
 
 const std::vector<std::string_view>& release_modules()
 {
-    static const std::vector<std::string_view> names = {
-        "host",           "command",        "relay",           "hyperv",   "libvirt",
-        "docker-container", "docker-compose", "docker-portainer", "multiplex"};
+    static const std::vector<std::string_view> names = {"host",           "command",          "relay",
+                                                        "hyperv",         "libvirt",          "docker-container",
+                                                        "docker-compose", "docker-portainer", "multiplex"};
     return names;
 }
 
@@ -613,7 +613,7 @@ ModuleNames all_modules()
 std::uint32_t default_priority(std::string_view module)
 {
     static constexpr std::pair<std::string_view, std::uint32_t> table[] = {
-        {"host", 100},          {"multiplex", 90},        {"hyperv", 80},           {"libvirt", 80},
+        {"host", 100},          {"multiplex", 90},        {"hyperv", 80},          {"libvirt", 80},
         {"docker-compose", 60}, {"docker-portainer", 55}, {"docker-container", 50}};
     for (const auto& [name, priority] : table) {
         if (name == module) {
@@ -681,8 +681,7 @@ std::optional<std::string> canonical_arg(ArgKind kind, std::string_view arg)
 bool is_cross_key_rule(std::string_view error_id)
 {
     return error_id == "err_cfg_protect_empty" || error_id == "err_cfg_profile_incomplete" ||
-           error_id == "err_cfg_multiplex_incomplete" ||
-           error_id == "err_cfg_priority_unknown";
+           error_id == "err_cfg_multiplex_incomplete" || error_id == "err_cfg_priority_unknown";
 }
 
 std::string default_docker_socket()

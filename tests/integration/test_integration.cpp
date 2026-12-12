@@ -384,9 +384,8 @@ TEST_F(Programs, MultiplexGroups)
     if (now % 30000 > 25000) {
         next_time_step();
     }
-    const std::vector<std::string> send = {bin("wolng"), "02:00:00:00:00:70", "127.0.0.1:47140",
-                                           "-keyid",     "5",                 "-action",
-                                           "shutdown"};
+    const std::vector<std::string> send = {bin("wolng"), "02:00:00:00:00:70", "127.0.0.1:47140", "-keyid",
+                                           "5",          "-action",           "shutdown"};
     EXPECT_EQ(run(send).exit_code, 0);
     pause(500);
     EXPECT_EQ(run(send).exit_code, 0);
