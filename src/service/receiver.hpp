@@ -80,6 +80,14 @@ public:
     std::optional<Secret> secret(std::string_view name) override;
     const std::vector<NetInterface>& interfaces() const override { return interfaces_; }
     void changed() override { router_->changed(); }
+    void inject(const std::vector<std::string>& targets, const Injection& injection) override
+    {
+        router_->inject(targets, injection);
+    }
+    void receive(const Datagram& d) override;
+    // MOD-7.3
+    std::optional<VerifyResult> check_member(const Packet& packet, const VerifyResult& origin,
+                                             const std::string& target_id, Event& event);
 
     const ServiceConfig& config() const { return config_; }
     const ModuleRouter& router() const { return *router_; }

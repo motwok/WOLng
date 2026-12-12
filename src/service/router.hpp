@@ -35,6 +35,12 @@ namespace wolng {
 
 // Packets kept while modules reload for an unknown MAC (MOD-3); more are passed on as if the module said no.
 constexpr std::size_t max_deferred = 64;
+// Injected packets that inject again (MOD-7, MOD-8).
+constexpr int max_inject_depth = 8;
+
+// CHK-4 and CHK-8 of an injected packet for a target (MOD-7); nullopt: discarded and logged.
+using MemberCheck = std::function<std::optional<VerifyResult>(const Packet& packet, const VerifyResult& origin,
+                                                              const std::string& target_id, Event& event)>;
 
 // Profiles of the command module are instances created per configuration (MOD-1).
 using ProfileModuleFactory = std::function<std::unique_ptr<Module>(ModuleHost& host, const Profile& profile)>;
@@ -55,6 +61,11 @@ public:
     const ModuleNames& names() const { return names_; }
     void configure(const ServiceConfig& config);
     void handle(const Datagram& d, const PacketParse& parse, Event event);
+    // MOD-8
+    void receive(const Datagram& d, const PacketParse& parse, Event event);
+    // MOD-7
+    void inject(const std::vector<std::string>& targets, const Injection& injection);
+    void set_member_check(MemberCheck check) { member_check_ = std::move(check); }
     // A module's targets changed (ModuleHost::changed).
     void changed() { conflicts_.clear(); }
     void stop();
@@ -91,11 +102,28 @@ private:
         PacketParse parse;
         Event event;
         std::size_t next = 0;
+        std::optional<VerifyResult> checked; // injected (MOD-7)
+        int depth = 0;
+    };
+    // Sets the injection depth for a call and restores it.
+    class Depth {
+    public:
+        Depth(int& current, int value) : current_(current), saved_(current) { current_ = value; }
+        ~Depth() { current_ = saved_; }
+        Depth(const Depth&) = delete;
+        Depth& operator=(const Depth&) = delete;
+
+    private:
+        int& current_;
+        int saved_;
     };
 
+    void route(std::shared_ptr<Asking> a);
     void ask(std::shared_ptr<Asking> a);
-    void deliver(const std::shared_ptr<Module>& module, const Claim& claim, const Datagram& d, const PacketParse& parse,
-                 Event event);
+    void deliver(const std::shared_ptr<Module>& module, const Claim& claim, const Asking& a);
+    Asking injected(const Injection& in, const Mac& mac, int depth) const;
+    void resolved(const std::vector<std::string>& names, const Injection& in, int depth,
+                  const std::vector<std::pair<std::shared_ptr<Module>, Target>>& targets);
     void dispatch(Job job, bool with_totp);
     void discard(Event event, std::string_view reason);
     void drop_pending(const std::string& id, const Event& event);
@@ -114,6 +142,8 @@ private:
     std::map<std::string, Pending> pending_;
     std::map<std::string, Queue> queues_;
     std::size_t deferred_ = 0;
+    MemberCheck member_check_;
+    int depth_ = 0;
     std::uint64_t generation_ = 0;
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 };

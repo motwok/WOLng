@@ -185,6 +185,8 @@ wolng_module(wolng_mod_host modules/host/host_module.cpp)
 wolng_module(wolng_mod_command modules/command/command_platform.cpp)
 wolng_module(wolng_mod_relay modules/relay/relay.cpp)
 wolng_module_binary(relay relay wolng_mod_relay)
+wolng_module(wolng_mod_multiplex modules/multiplex/multiplex.cpp)
+wolng_module_binary(multiplex multiplex wolng_mod_multiplex)
 
 find_package(nlohmann_json CONFIG REQUIRED)
 if(WIN32)

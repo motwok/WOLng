@@ -579,3 +579,57 @@ TEST_F(Fixture, ReplayProtection)
     receiver->handle(d);
     EXPECT_EQ(sink.field("discarded", "reason"), "replayed");
 }
+
+TEST_F(Fixture, InjectedPackets)
+{
+    store.targets = "[target host]\nkeyids = 7\n";
+    make();
+    ASSERT_TRUE(receiver->start());
+    Injection in;
+    in.datagram = datagram(other_mac, Action::shutdown);
+    in.packet = Packet{other_mac, Password{7, 111111}};
+    in.result.kind = VerifyResult::Kind::accepted;
+    in.result.action = Action::shutdown;
+    in.result.with_totp = true;
+    in.via = "multiplex:g";
+    receiver->inject({"pc"}, in);
+    EXPECT_EQ(sink.field("pending_scheduled", "target"), "host");
+    EXPECT_EQ(sink.field("pending_scheduled", "via"), "multiplex:g");
+    EXPECT_EQ(sink.field("pending_scheduled", "action"), "shutdown");
+    EXPECT_EQ(sink.field("pending_scheduled", "mac"), "02:00:00:00:00:31");
+    receiver->inject({"host"}, in);
+    EXPECT_EQ(sink.field("discarded", "reason"), "replayed");
+    in.packet.password->keyid = 8;
+    receiver->inject({"host"}, in);
+    EXPECT_EQ(sink.field("discarded", "reason"), "key_not_granted");
+    EXPECT_EQ(sink.count("rate_limited"), 0U);
+
+    in.packet.password.reset();
+    in.result.with_totp = false;
+    in.result.action = Action::start;
+    receiver->inject({"host"}, in);
+    EXPECT_EQ(sink.field("discarded", "reason"), "totp_required");
+    store.targets = "[target host]\nkeyids = 7\nstart_without_totp = yes\n";
+    receiver->reload();
+    receiver->inject({"host"}, in);
+    // The host starts only with a password (CHK-7); the grant passed.
+    EXPECT_EQ(sink.field("discarded", "reason"), "action_not_supported");
+    EXPECT_EQ(sink.field("discarded", "action"), "start");
+    store.targets = "";
+    receiver->reload();
+    receiver->inject({"host"}, in);
+    EXPECT_EQ(sink.field("discarded", "reason"), "totp_required");
+}
+
+TEST_F(Fixture, ReceivedFromAModule)
+{
+    make();
+    ASSERT_TRUE(receiver->start());
+    Datagram bad;
+    bad.payload = {1, 2, 3};
+    receiver->receive(bad);
+    EXPECT_EQ(sink.field("discarded", "reason"), "bad_length");
+    // Not filtered by the bindings (NET-2): another port is fine.
+    receiver->receive(datagram(host_mac, Action::restart, 4009));
+    EXPECT_EQ(sink.field("pending_scheduled", "action"), "restart");
+}

@@ -70,8 +70,22 @@ public:
         }
         pending.push_back(std::move(done));
     }
-    void handle(const Datagram&, const PacketParse& parse, Event) override { handled.push_back(parse.packet->mac); }
-    void list(std::function<void(Expected<std::vector<Target>>)> done) override { done(std::vector<Target>{}); }
+    void handle(const Datagram& d, const PacketParse& parse, Event event) override
+    {
+        handled.push_back(parse.packet->mac);
+        handled_events.push_back(event);
+        if (on_handle) {
+            on_handle(d, parse);
+        }
+    }
+    void list(std::function<void(Expected<std::vector<Target>>)> done) override
+    {
+        if (list_error) {
+            done(make_error("err_x"));
+            return;
+        }
+        done(targets);
+    }
     void state(const Target&, std::function<void(Expected<std::string>)> done) override { done(std::string("-")); }
     void stop() override
     {
@@ -111,6 +125,10 @@ public:
     bool sync = false;
     Outcome outcome;
     std::vector<Mac> handled;
+    std::vector<Event> handled_events;
+    std::function<void(const Datagram&, const PacketParse&)> on_handle;
+    std::vector<Target> targets;
+    bool list_error = false;
 
 private:
     std::string name_;
@@ -436,4 +454,106 @@ TEST_F(Router, DestructorCancelsTimers)
     EXPECT_EQ(host.event_loop.timers.size(), 1U);
     router.reset();
     EXPECT_TRUE(host.event_loop.timers.empty());
+}
+
+namespace {
+
+struct Inject : Router {
+    std::vector<std::pair<Mac, std::string>> member_checks;
+    bool member_reject = false;
+    Injection in;
+
+    Inject()
+    {
+        router->configure(config);
+        router->set_member_check(
+            [this](const Packet& packet, const VerifyResult& origin, const std::string& id, Event& event) {
+                member_checks.emplace_back(packet.mac, id);
+                event.add("target", id);
+                return member_reject ? std::nullopt : std::optional<VerifyResult>(origin);
+            });
+        in.datagram.source = ipv4(10, 0, 0, 1);
+        in.datagram.source_port = 4000;
+        in.packet = Packet{mac3, Password{7, 123456}};
+        in.result.kind = VerifyResult::Kind::accepted;
+        in.result.action = Action::stop;
+        in.result.with_totp = true;
+        in.via = "multiplex:g";
+    }
+};
+
+} // namespace
+
+TEST_F(Inject, ByMacAndByName)
+{
+    hyperv->own(mac1, "hyperv:a");
+    hyperv->sync = true;
+    docker->targets = {Target{"docker:web", "web", {mac2}}, Target{"docker:dup", "dup", {}},
+                       Target{"docker:nomac", "nomac", {}}};
+    docker->sync = true;
+    hyperv->targets = {Target{"hyperv:dup", "dup", {mac1}}};
+    relay->list_error = true;
+    router->inject({"02:00:00:00:00:01", "web", "nothing", "dup", "nomac"}, in);
+    ASSERT_EQ(hyperv->performed.size(), 1U);
+    EXPECT_EQ(hyperv->performed[0].id, "hyperv:a");
+    EXPECT_EQ(hyperv->performed[0].request.action, Action::stop);
+    EXPECT_EQ(hyperv->performed[0].request.source, in.datagram.source);
+    ASSERT_EQ(docker->performed.size(), 2U);
+    EXPECT_EQ(docker->performed[0].id, "docker:web");
+    EXPECT_EQ(docker->performed[1].id, "docker:nomac");
+    EXPECT_EQ(member_checks, (std::vector<std::pair<Mac, std::string>>{
+                                 {mac1, "hyperv:a"}, {mac2, "docker:web"}, {mac3, "docker:nomac"}}));
+    EXPECT_EQ(host.sink.field("executed", "via"), "multiplex:g");
+    EXPECT_EQ(host.sink.field("executed", "src"), "10.0.0.1:4000");
+    EXPECT_EQ(host.sink.count("discarded"), 2U);
+    EXPECT_EQ(host.sink.events[2].name, "discarded");
+    EXPECT_EQ(*host.sink.events[2].find("reason"), "member_unknown");
+    EXPECT_EQ(*host.sink.events[2].find("target"), "nothing");
+    EXPECT_EQ(host.sink.field("discarded", "reason"), "member_ambiguous");
+    EXPECT_EQ(host.sink.field("discarded", "candidates"), "hyperv:dup,docker:dup");
+    EXPECT_TRUE(host.checked.empty());
+
+    member_reject = true;
+    router->inject({"web"}, in);
+    EXPECT_EQ(docker->performed.size(), 2U);
+}
+
+TEST_F(Inject, RawAndUnknownMacs)
+{
+    relay->own(mac3, "ext", true);
+    relay->targets = {Target{"ext", "ext", {mac3}}};
+    router->inject({"02:00:00:00:00:03", "ext"}, in);
+    ASSERT_EQ(relay->handled, (std::vector<Mac>{mac3, mac3}));
+    EXPECT_EQ(*relay->handled_events[0].find("via"), "multiplex:g");
+    EXPECT_TRUE(member_checks.empty());
+
+    // An unknown MAC is asked for like a received packet.
+    docker->async_ask = true;
+    docker->sync = true;
+    router->inject({"02:00:00:00:00:02"}, in);
+    ASSERT_EQ(docker->asks.size(), 1U);
+    docker->asks[0](Claim{{"docker:b", "b", {mac2}}, false});
+    EXPECT_EQ(member_checks, (std::vector<std::pair<Mac, std::string>>{{mac2, "docker:b"}}));
+    EXPECT_EQ(docker->performed.size(), 1U);
+}
+
+TEST_F(Inject, DepthIsLimited)
+{
+    relay->own(mac3, "ext", true);
+    relay->on_handle = [this](const Datagram&, const PacketParse&) { router->inject({"02:00:00:00:00:03"}, in); };
+    router->inject({"02:00:00:00:00:03"}, in);
+    EXPECT_EQ(relay->handled.size(), static_cast<std::size_t>(max_inject_depth));
+    EXPECT_EQ(host.sink.field("discarded", "reason"), "loop");
+    EXPECT_EQ(host.sink.field("discarded", "target"), "02:00:00:00:00:03");
+
+    relay->handled.clear();
+    relay->on_handle = [this](const Datagram& d, const PacketParse& parse) {
+        router->receive(d, parse, packet_event("discarded", d));
+    };
+    Datagram d;
+    PacketParse parse;
+    parse.packet = Packet{mac3, std::nullopt};
+    router->receive(d, parse, packet_event("discarded", d));
+    EXPECT_EQ(relay->handled.size(), static_cast<std::size_t>(max_inject_depth));
+    EXPECT_EQ(host.sink.count("discarded"), 2U);
 }

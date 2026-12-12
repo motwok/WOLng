@@ -432,17 +432,10 @@ private:
     Expected<TargetInfo> resolve(const std::string& input) const
     {
         const auto mac = parse_mac(input);
-        const auto colon = input.find(':');
         std::vector<TargetInfo> found;
         for (const auto& l : scanned()) {
             for (const auto& [t, state] : l.targets) {
-                const auto own = t.id.find(':');
-                const auto prefix = own == std::string::npos ? std::string() : t.id.substr(0, own);
-                const auto rest = own == std::string::npos ? t.id : t.id.substr(own + 1);
-                const bool prefixed = colon != std::string::npos && !prefix.empty() && input.substr(0, colon) == prefix;
-                const auto wanted = prefixed ? input.substr(colon + 1) : input;
-                const bool by_mac = !prefixed && mac && std::find(t.macs.begin(), t.macs.end(), *mac) != t.macs.end();
-                if (t.name == wanted || iequals(rest, wanted) || iequals(t.id, wanted) || by_mac) {
+                if (names_target(t, input)) {
                     found.push_back(TargetInfo{t.id, t.name, t.macs, true});
                 }
             }

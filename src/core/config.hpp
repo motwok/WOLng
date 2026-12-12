@@ -94,6 +94,19 @@ struct MacSettings {
     std::optional<bool> strip_password;
 };
 
+// [multiplex <name>] (MUX-1).
+struct MultiplexGroup {
+    std::string name;
+    std::optional<Mac> mac;
+    std::vector<std::string> targets; // target ids, names or MACs (TGT-3)
+
+    std::string id() const { return "multiplex:" + name; }
+    bool operator==(const MultiplexGroup&) const = default;
+};
+
+// The group a target of a group names: by name, multiplex:<name> or MAC (MUX-2); nullptr if none.
+const MultiplexGroup* find_group(const std::vector<MultiplexGroup>& groups, std::string_view target);
+
 struct ServiceConfig {
     std::vector<ListenEntry> listen;
     bool rebind = true;
@@ -122,6 +135,7 @@ struct ServiceConfig {
     std::uint32_t machine_shutdown_delay = 60;
     std::uint32_t machine_restart_delay = 60;
     std::vector<Profile> profiles;
+    std::vector<MultiplexGroup> multiplex;
     // Native platforms (MACH-1): unset enabled = on, but not named in the configuration.
     std::optional<bool> hyperv_enabled;
     std::uint32_t hyperv_timeout = 120;

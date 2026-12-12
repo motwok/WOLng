@@ -26,7 +26,7 @@ using namespace wolng;
 TEST(Profile, Names)
 {
     EXPECT_TRUE(valid_profile_name("vbox-1_a.b"));
-    for (const auto* bad : {"", "hyperv", "LibVirt", "docker", "Compose", "a b", "a/b", "\xC3\xA4"}) {
+    for (const auto* bad : {"", "hyperv", "LibVirt", "docker", "Compose", "multiplex", "a b", "a/b", "\xC3\xA4"}) {
         EXPECT_FALSE(valid_profile_name(bad)) << bad;
     }
 }

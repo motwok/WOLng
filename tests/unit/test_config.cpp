@@ -212,6 +212,7 @@ TEST(Config, Priorities)
     for (const auto& [name, priority] : std::vector<std::pair<std::string, std::uint32_t>>{{"host", 100},
                                                                                            {"hyperv", 80},
                                                                                            {"libvirt", 80},
+                                                                                           {"multiplex", 90},
                                                                                            {"docker-compose", 60},
                                                                                            {"docker-container", 50},
                                                                                            {"command", 40},
@@ -230,7 +231,8 @@ TEST(Config, Priorities)
     EXPECT_EQ(r.config.profile_priority("vbox"), 5U);
     const auto text = format_config(r.config, all_modules());
     EXPECT_NE(text.find("[priority]\nhost = 100\ncommand = 40\nrelay = 1000\nhyperv = 80\nlibvirt = 80\n"
-                        "docker-container = 50\ndocker-compose = 60\ndocker-portainer = 55\nvbox = 5\n"),
+                        "docker-container = 50\ndocker-compose = 60\ndocker-portainer = 55\nmultiplex = 90\n"
+                        "vbox = 5\n"),
               std::string::npos)
         << text;
     EXPECT_EQ(ids(load("[priority]\nnobody = 1\nrelay = 1001\n")),
@@ -346,4 +348,55 @@ TEST(Config, MachineErrors)
     EXPECT_TRUE(is_cross_key_rule("err_cfg_protect_empty"));
     EXPECT_TRUE(is_cross_key_rule("err_cfg_profile_incomplete"));
     EXPECT_FALSE(is_cross_key_rule("err_cfg_bad_value"));
+}
+
+TEST(Config, Multiplex)
+{
+    const auto r = load("[multiplex web]\nmac = 02:00:00:00:20:01\ntargets = libvirt:db01\ntargets = compose:app\n"
+                        "[multiplex all]\nmac = 02-00-00-00-20-02\ntargets = web\ntargets = host\n"
+                        "[profile web]\nlist = l\n");
+    ASSERT_TRUE(r.errors.empty());
+    ASSERT_EQ(r.config.multiplex.size(), 2U);
+    const auto& web = r.config.multiplex[0];
+    EXPECT_EQ(web.id(), "multiplex:web");
+    EXPECT_EQ(web.mac, (Mac{0x02, 0, 0, 0, 0x20, 0x01}));
+    EXPECT_EQ(web.targets, (std::vector<std::string>{"libvirt:db01", "compose:app"}));
+    EXPECT_EQ(find_group(r.config.multiplex, "WEB"), &web);
+    EXPECT_EQ(find_group(r.config.multiplex, "multiplex:all"), &r.config.multiplex[1]);
+    EXPECT_EQ(find_group(r.config.multiplex, "02:00:00:00:20:02"), &r.config.multiplex[1]);
+    EXPECT_EQ(find_group(r.config.multiplex, "02:00:00:00:20:03"), nullptr);
+    EXPECT_EQ(find_group(r.config.multiplex, "host"), nullptr);
+
+    const auto text = format_config(r.config, all_modules());
+    EXPECT_NE(text.find("[multiplex web]\nmac = 02:00:00:00:20:01\ntargets = libvirt:db01\ntargets = compose:app\n"),
+              std::string::npos)
+        << text;
+    EXPECT_EQ(format_config(r.config, ModuleNames{"host"}).find("multiplex"), std::string::npos);
+    EXPECT_EQ(load(text).config.multiplex, r.config.multiplex);
+    EXPECT_EQ(load("[multiplex web]\nmac = 02:00:00:00:20:01\n", ModuleNames{"host"}).unused,
+              (std::vector<std::string>{"multiplex web"}));
+
+    EXPECT_EQ(ids(load("[multiplex a]\nmac = 02:00:00:00:20:01\n[multiplex b]\ntargets = x\n")),
+              (std::vector<std::string>{"err_cfg_multiplex_incomplete", "err_cfg_multiplex_incomplete"}));
+    EXPECT_TRUE(is_cross_key_rule("err_cfg_multiplex_incomplete"));
+    EXPECT_EQ(ids(load("[multiplex a]\nmac = 02:00:00:00:20:01\ntargets = x\n"
+                       "[multiplex b]\nmac = 02:00:00:00:20:01\ntargets = y\n")),
+              (std::vector<std::string>{"err_cfg_multiplex_mac"}));
+    EXPECT_EQ(ids(load("[multiplex host]\nmac = 02:00:00:00:20:01\ntargets = x\n")),
+              (std::vector<std::string>{"err_cfg_bad_arg"}));
+    EXPECT_EQ(ids(load("[multiplex a]\nmac = 02:00:00:00:20:01\ntargets = x\n"
+                       "[multiplex a]\nmac = 02:00:00:00:20:02\ntargets = y\n")),
+              (std::vector<std::string>{"err_cfg_duplicate_section"}));
+
+    // Cycles, also through a MAC and a group id; a group reached twice without a cycle is fine.
+    const auto cycle = load("[multiplex a]\nmac = 02:00:00:00:20:01\ntargets = b\ntargets = c\n"
+                            "[multiplex b]\nmac = 02:00:00:00:20:02\ntargets = c\n"
+                            "[multiplex c]\nmac = 02:00:00:00:20:03\ntargets = x\n"
+                            "[multiplex d]\nmac = 02:00:00:00:20:04\ntargets = multiplex:e\n"
+                            "[multiplex e]\nmac = 02:00:00:00:20:05\ntargets = 02:00:00:00:20:04\n");
+    ASSERT_EQ(ids(cycle), (std::vector<std::string>{"err_cfg_multiplex_cycle"}));
+    EXPECT_EQ(cycle.errors[0].args, (std::vector<std::string>{"d -> e -> d"}));
+    const auto self = load("[multiplex a]\nmac = 02:00:00:00:20:01\ntargets = a\n");
+    ASSERT_EQ(ids(self), (std::vector<std::string>{"err_cfg_multiplex_cycle"}));
+    EXPECT_EQ(self.errors[0].args, (std::vector<std::string>{"a -> a"}));
 }

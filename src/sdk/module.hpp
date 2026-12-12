@@ -39,7 +39,7 @@
 namespace wolng {
 
 // Changes with every incompatible change of this header.
-inline constexpr std::uint32_t module_abi = 1;
+inline constexpr std::uint32_t module_abi = 2;
 
 // A VM, container, stack, the host or a relayed MAC.
 struct Target {
@@ -55,6 +55,17 @@ struct Claim {
     Target target;
     // The module gets the raw packet in handle() and checks it itself (MOD-4).
     bool raw = false;
+};
+
+// TGT-3: input names the target by name, id, id without its platform, <platform>:<name|id> or one of its MACs.
+bool names_target(const Target& target, std::string_view input);
+
+// A packet that a raw module checked, passed on to other targets (MOD-7).
+struct Injection {
+    Datagram datagram;   // as received
+    Packet packet;       // as received
+    VerifyResult result; // the check of the injecting target
+    std::string via;     // its target id
 };
 
 struct Request {
@@ -106,6 +117,10 @@ public:
     virtual const std::vector<NetInterface>& interfaces() const = 0;
     // The targets of a module changed: conflicts are logged again (MOD-3).
     virtual void changed() = 0;
+    // Passes a checked packet on to targets given as in TGT-3 (MOD-7).
+    virtual void inject(const std::vector<std::string>& targets, const Injection& injection) = 0;
+    // Handles a datagram as if received (MOD-8).
+    virtual void receive(const Datagram& d) = 0;
 };
 
 class Module {

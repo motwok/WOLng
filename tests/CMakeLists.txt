@@ -34,6 +34,7 @@ set(WOLNG_UNIT_TESTS
   unit/test_mac.cpp
   unit/test_module_loading.cpp
   unit/test_message.cpp
+  unit/test_multiplex.cpp
   unit/test_net.cpp
   unit/test_otp.cpp
   unit/test_packet.cpp
@@ -53,7 +54,7 @@ set(WOLNG_UNIT_TESTS
   unit/test_windows.cpp)
 
 set(WOLNG_TESTED_LIBS
-    wolng_modules,wolng_mod_host,wolng_mod_relay,wolng_mod_command,wolng_mod_docker_container,wolng_mod_docker_compose,wolng_mod_docker_portainer,wolng_docker_common,wolng_mod_hyperv,wolng_sender_sdk,wolng_service)
+    wolng_modules,wolng_mod_host,wolng_mod_relay,wolng_mod_multiplex,wolng_mod_command,wolng_mod_docker_container,wolng_mod_docker_compose,wolng_mod_docker_portainer,wolng_docker_common,wolng_mod_hyperv,wolng_sender_sdk,wolng_service)
 if(TARGET wolng_mod_libvirt)
   set(WOLNG_TESTED_LIBS wolng_mod_libvirt,${WOLNG_TESTED_LIBS})
 endif()
