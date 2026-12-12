@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// coverage: excluded file - WMI adapter of Hyper-V; CI runners have no Hyper-V (open question 1, spec TST-4)
-#include "modules/hyperv/hyperv_backend.hpp"
-#include "platform/windows/api.hpp"
+#include "modules/hyperv/wmi_windows.hpp"
 
 #include <wbemidl.h>
 #include <wrl/client.h>
@@ -48,8 +46,6 @@ public:
     VARIANT v;
 };
 
-WmiValue to_value(const VARIANT& v);
-
 WmiValue to_list(const VARIANT& v)
 {
     SAFEARRAY* array = v.parray;
@@ -67,16 +63,14 @@ WmiValue to_list(const VARIANT& v)
             item.v.vt = VT_EMPTY;
             return std::monostate{};
         }
-        const auto value = to_value(item.v);
-        if (!std::holds_alternative<std::int64_t>(value)) {
-            return std::monostate{};
-        }
-        out.push_back(std::get<std::int64_t>(value));
+        out.push_back(std::get<std::int64_t>(wmi_value(item.v)));
     }
     return out;
 }
 
-WmiValue to_value(const VARIANT& v)
+} // namespace
+
+WmiValue wmi_value(const VARIANT& v)
 {
     if ((v.vt & VT_ARRAY) != 0) {
         const auto base = v.vt & ~VT_ARRAY;
@@ -99,16 +93,17 @@ WmiValue to_value(const VARIANT& v)
     case VT_UI8:
     case VT_INT:
     case VT_UINT: {
+        // Cannot fail between integer types.
         Variant converted;
-        if (SUCCEEDED(VariantChangeType(&converted.v, &v, 0, VT_I8))) {
-            return static_cast<std::int64_t>(converted.v.llVal);
-        }
-        return std::monostate{};
+        VariantChangeType(&converted.v, &v, 0, VT_I8);
+        return static_cast<std::int64_t>(converted.v.llVal);
     }
     default:
         return std::monostate{};
     }
 }
+
+namespace {
 
 Expected<WmiObject> to_object(IWbemClassObject* object)
 {
@@ -128,7 +123,7 @@ Expected<WmiObject> to_object(IWbemClassObject* object)
         if (hr != WBEM_S_NO_ERROR) {
             break;
         }
-        out.props[to_utf8(name)] = to_value(value.v);
+        out.props[to_utf8(name)] = wmi_value(value.v);
         SysFreeString(name);
     }
     object->EndEnumeration();
@@ -147,7 +142,8 @@ public:
                                  nullptr, EOAC_NONE, nullptr);
         });
         ComPtr<IWbemLocator> locator;
-        HRESULT hr = CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&locator));
+        HRESULT hr =
+            win_api().CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&locator));
         if (FAILED(hr)) {
             return wmi_error("CoCreateInstance", hr);
         }
@@ -247,7 +243,8 @@ public:
         Bstr object_path(path);
         Bstr method_name(method);
         hr = services_->ExecMethod(object_path.get(), method_name.get(), 0, nullptr, params.Get(), &out, nullptr);
-        if (FAILED(hr)) {
+        // A missing instance gives success without out parameters.
+        if (FAILED(hr) || !out) {
             return wmi_error("ExecMethod", hr);
         }
         return to_object(out.Get());

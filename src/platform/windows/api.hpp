@@ -94,6 +94,8 @@ struct WinApi {
     decltype(&::FindFirstFileW) FindFirstFileW = &::FindFirstFileW;
     decltype(&::LoadLibraryExW) LoadLibraryExW = &::LoadLibraryExW;
     decltype(&::GetProcAddress) GetProcAddress = &::GetProcAddress;
+
+    decltype(&::CoCreateInstance) CoCreateInstance = &::CoCreateInstance;
 };
 
 WinApi& win_api();

@@ -3,9 +3,10 @@
 """Merges Cobertura reports of several platforms per file and line (spec TST-5).
 
 A line counts as covered if any report covers it. Lines marked with
-"// coverage: excluded - <reason>" and files marked in their first lines with
-"// coverage: excluded file - <reason>" are left out and listed. Lines that hold only closing braces
+"// coverage: excluded - <reason>" are left out and listed. Lines that hold only closing braces
 are not code (compilers attribute epilogues and exception cleanup of return values to them).
+The covered lines of the test VM run (tests/coverage-data/vm.cobertura.xml, spec TST-4) count too,
+except for files changed since that run (tests/coverage-data/vm.fingerprint.json).
 Exit code 1 below 100 %.
 
 Every .cpp file under src/ must appear in at least one report; --not-measured <prefix> names
@@ -13,14 +14,15 @@ directories that this run cannot measure (e.g. src/platform/macos/ without a Mac
 
 Usage: coverage_merge.py [--out merged.xml] [--not-measured <prefix>]... report.xml...
 """
+import json
 import re
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 MARKER = re.compile(r"//\s*coverage: excluded - (.+)$")
-FILE_MARKER = re.compile(r"//\s*coverage: excluded file - (.+)$")
 BRACES = re.compile(r"^\s*[})\]]+;?\s*(//.*)?$")
 
 
@@ -49,6 +51,30 @@ def read_report(path: Path, lines: dict[str, dict[int, bool]]) -> None:
             file_lines[number] = file_lines.get(number, False) or hit
 
 
+def read_vm_report(lines: dict[str, dict[int, bool]]) -> list[str]:
+    """Adds the hits of the test VM run for the files unchanged since; returns the changed ones."""
+    data = ROOT / "tests" / "coverage-data"
+    report = data / "vm.cobertura.xml"
+    if not report.exists():
+        return []
+    run = json.loads((data / "vm.fingerprint.json").read_text(encoding="utf-8"))
+    names = sorted(run)
+    present = [n for n in names if (ROOT / n).exists()]
+    ids = subprocess.run(["git", "-C", str(ROOT), "hash-object", "--", *present], check=True,
+                         capture_output=True, text=True).stdout.split()
+    now = dict(zip(present, ids))
+    changed = [n for n in names if now.get(n) != run[n]]
+    for cls in ET.parse(report).iter("class"):
+        rel = cls.get("filename", "")
+        if rel in changed or rel not in now:
+            continue
+        file_lines = lines.setdefault(rel, {})
+        for line in cls.iter("line"):
+            if int(line.get("hits", "0")) > 0:
+                file_lines[int(line.get("number"))] = True
+    return changed
+
+
 def main(argv: list[str]) -> int:
     out = None
     reports = []
@@ -68,16 +94,14 @@ def main(argv: list[str]) -> int:
     lines: dict[str, dict[int, bool]] = {}
     for r in reports:
         read_report(r, lines)
+    for name in read_vm_report(lines):
+        print(f"vm run    left out for {name} (changed since; run the test VM again)")
 
     total = covered = 0
     missing: list[str] = []
     excluded: list[str] = []
     for rel in sorted(lines):
         source = (ROOT / rel).read_text(encoding="utf-8").splitlines()
-        whole = next((m for m in map(FILE_MARKER.search, source[:5]) if m), None)
-        if whole:
-            excluded.append(f"{rel}: whole file: {whole.group(1).strip()}")
-            continue
         for number, hit in sorted(lines[rel].items()):
             text = source[number - 1] if number <= len(source) else ""
             if BRACES.match(text):

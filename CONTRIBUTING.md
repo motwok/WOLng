@@ -30,6 +30,8 @@ change is reviewed carefully before it is merged. To make that easy:
 - Diagrams in Markdown are Mermaid, not ASCII art.
 - The build, including all tests and the smoke test, must be green and `clang-format` clean.
 - Test coverage (all platforms combined) must stay at 100%; add tests with new code.
+- A change to `src/` also needs a run in the maintainer's test VM with Hyper-V (check "VM test is current");
+  the maintainer does that run and commits its result in `tests/coverage-data`.
 
 By submitting a pull request you agree that your contribution is licensed under the
 **GNU AGPL v3** (see [LICENSE](LICENSE)).
