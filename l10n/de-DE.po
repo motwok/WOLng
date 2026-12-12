@@ -180,6 +180,15 @@ msgstr "Dieses Programm startet der Dienstverwalter; auf der Konsole \"run\" ver
 msgid "err_cfg_profile_incomplete"
 msgstr "Profil {1}: Der Schlüssel list fehlt."
 
+msgid "err_cfg_multiplex_incomplete"
+msgstr "Gruppe {1}: Die Schlüssel mac und targets sind beide nötig."
+
+msgid "err_cfg_multiplex_mac"
+msgstr "Die MAC {1} gehört zu mehr als einer Gruppe."
+
+msgid "err_cfg_multiplex_cycle"
+msgstr "Die Gruppen enthalten einander: {1}."
+
 msgid "err_cmd_syntax"
 msgstr "Ungültiger Befehl: {1}"
 

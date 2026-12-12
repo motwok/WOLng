@@ -83,6 +83,8 @@ public:
     }
     const std::vector<NetInterface>& interfaces() const override { return interfaces_; }
     void changed() override {}
+    void inject(const std::vector<std::string>&, const Injection&) override {}
+    void receive(const Datagram&) override {}
 
 private:
     std::unique_ptr<LogSink> sink_;

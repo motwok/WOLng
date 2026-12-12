@@ -20,6 +20,7 @@
 #include "service/router.hpp"
 
 #include "core/text.hpp"
+#include "service/receiver.hpp"
 
 #include <algorithm>
 
@@ -103,7 +104,121 @@ void ModuleRouter::discard(Event event, std::string_view reason)
 
 void ModuleRouter::handle(const Datagram& d, const PacketParse& parse, Event event)
 {
-    const Mac mac = parse.packet->mac;
+    route(std::make_shared<Asking>(Asking{d, parse, std::move(event), 0, std::nullopt, depth_}));
+}
+
+void ModuleRouter::receive(const Datagram& d, const PacketParse& parse, Event event)
+{
+    if (depth_ >= max_inject_depth) {
+        discard(std::move(event), "loop");
+        return;
+    }
+    const Depth depth(depth_, depth_ + 1);
+    handle(d, parse, std::move(event));
+}
+
+namespace {
+
+Event injection_event(const Injection& in)
+{
+    Event e = packet_event("discarded", in.datagram);
+    e.add("via", in.via);
+    return e;
+}
+
+} // namespace
+
+ModuleRouter::Asking ModuleRouter::injected(const Injection& in, const Mac& mac, int depth) const
+{
+    Packet packet = in.packet;
+    packet.mac = mac;
+    Datagram d = in.datagram;
+    d.payload = build_packet(packet);
+    PacketParse parse;
+    parse.packet = packet;
+    Event e = injection_event(in);
+    e.add("mac", format_mac(mac));
+    return Asking{std::move(d), parse, std::move(e), 0, in.result, depth};
+}
+
+void ModuleRouter::inject(const std::vector<std::string>& targets, const Injection& in)
+{
+    const int depth = depth_ + 1;
+    std::vector<std::string> names;
+    for (const auto& t : targets) {
+        const auto mac = parse_mac(t);
+        if (depth > max_inject_depth) {
+            Event e = injection_event(in);
+            e.add("target", t);
+            discard(std::move(e), "loop");
+        } else if (mac) {
+            route(std::make_shared<Asking>(injected(in, *mac, depth)));
+        } else {
+            names.push_back(t);
+        }
+    }
+    if (names.empty()) {
+        return;
+    }
+    // One list() of every module for all names (TGT-3).
+    struct Listing {
+        std::size_t waiting = 0;
+        std::vector<std::pair<std::shared_ptr<Module>, Target>> targets;
+    };
+    auto listing = std::make_shared<Listing>();
+    listing->waiting = ordered_.size() + 1;
+    const auto one_done = [this, alive = alive_, listing, names, in, depth] {
+        if (*alive && --listing->waiting == 0) {
+            resolved(names, in, depth, listing->targets);
+        }
+    };
+    const auto modules = ordered_;
+    for (const auto& e : modules) {
+        e.module->list([listing, module = e.module, one_done](Expected<std::vector<Target>> r) {
+            if (r) {
+                for (auto& t : *r) {
+                    listing->targets.emplace_back(module, std::move(t));
+                }
+            }
+            one_done();
+        });
+    }
+    one_done();
+}
+
+void ModuleRouter::resolved(const std::vector<std::string>& names, const Injection& in, int depth,
+                            const std::vector<std::pair<std::shared_ptr<Module>, Target>>& targets)
+{
+    for (const auto& name : names) {
+        std::vector<const std::pair<std::shared_ptr<Module>, Target>*> found;
+        for (const auto& entry : targets) {
+            if (names_target(entry.second, name)) {
+                found.push_back(&entry);
+            }
+        }
+        if (found.size() != 1) {
+            Event e = injection_event(in);
+            e.add("target", name);
+            std::vector<std::string> ids;
+            for (const auto* f : found) {
+                ids.push_back(f->second.id);
+            }
+            if (!ids.empty()) {
+                e.add("candidates", join(ids, ","));
+            }
+            discard(std::move(e), found.empty() ? "member_unknown" : "member_ambiguous");
+            continue;
+        }
+        const auto& [module, target] = *found.front();
+        const Mac mac = target.macs.empty() ? in.packet.mac : target.macs.front();
+        const auto claim = module->claims(mac);
+        deliver(module, Claim{target, claim && claim->raw}, injected(in, mac, depth));
+    }
+}
+
+void ModuleRouter::route(std::shared_ptr<Asking> a)
+{
+    const Mac mac = a->parse.packet->mac;
     std::vector<std::pair<std::shared_ptr<Module>, Claim>> found;
     for (const auto& e : ordered_) {
         if (auto c = e.module->claims(mac)) {
@@ -111,7 +226,7 @@ void ModuleRouter::handle(const Datagram& d, const PacketParse& parse, Event eve
         }
     }
     if (found.empty()) {
-        ask(std::make_shared<Asking>(Asking{d, parse, std::move(event), 0}));
+        ask(std::move(a));
         return;
     }
     if (found.size() > 1) {
@@ -125,7 +240,7 @@ void ModuleRouter::handle(const Datagram& d, const PacketParse& parse, Event eve
             host_.log().write(e);
         }
     }
-    deliver(found.front().first, found.front().second, d, parse, std::move(event));
+    deliver(found.front().first, found.front().second, *a);
 }
 
 void ModuleRouter::ask(std::shared_ptr<Asking> a)
@@ -152,7 +267,7 @@ void ModuleRouter::ask(std::shared_ptr<Asking> a)
                         }
                         --deferred_;
                         if (claim) {
-                            deliver(module, *claim, a->datagram, a->parse, std::move(a->event));
+                            deliver(module, *claim, *a);
                         } else {
                             ask(a);
                         }
@@ -160,7 +275,7 @@ void ModuleRouter::ask(std::shared_ptr<Asking> a)
         answer->sync = false;
         if (answer->answered) {
             if (answer->claim) {
-                deliver(module, *answer->claim, a->datagram, a->parse, std::move(a->event));
+                deliver(module, *answer->claim, *a);
                 return;
             }
             continue;
@@ -174,19 +289,22 @@ void ModuleRouter::ask(std::shared_ptr<Asking> a)
     discard(std::move(a->event), a->parse.reason.empty() ? "unknown_target" : a->parse.reason);
 }
 
-void ModuleRouter::deliver(const std::shared_ptr<Module>& module, const Claim& claim, const Datagram& d,
-                           const PacketParse& parse, Event event)
+void ModuleRouter::deliver(const std::shared_ptr<Module>& module, const Claim& claim, const Asking& a)
 {
+    const Depth depth(depth_, a.depth);
+    Event event = a.event;
     if (claim.raw) {
-        module->handle(d, parse, std::move(event));
+        module->handle(a.datagram, a.parse, std::move(event));
         return;
     }
-    if (!parse.reason.empty()) {
+    if (!a.parse.reason.empty()) {
         event.add("target", claim.target.id);
-        discard(std::move(event), parse.reason);
+        discard(std::move(event), a.parse.reason);
         return;
     }
-    const auto r = host_.check(d, *parse.packet, claim.target.id, event);
+    const auto& packet = *a.parse.packet;
+    const auto r = a.checked ? member_check_(packet, *a.checked, claim.target.id, event)
+                             : host_.check(a.datagram, packet, claim.target.id, event);
     if (!r) {
         return;
     }
@@ -194,8 +312,8 @@ void ModuleRouter::deliver(const std::shared_ptr<Module>& module, const Claim& c
     Request request;
     request.action = r->action;
     request.with_totp = r->with_totp;
-    request.source = d.source;
-    dispatch(Job{module, claim.target, parse.packet->mac, request, std::move(event), 0}, r->with_totp);
+    request.source = a.datagram.source;
+    dispatch(Job{module, claim.target, packet.mac, request, std::move(event), 0}, r->with_totp);
 }
 
 void ModuleRouter::drop_pending(const std::string& id, const Event& event)

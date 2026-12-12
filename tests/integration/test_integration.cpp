@@ -344,6 +344,68 @@ TEST_F(Programs, RelayChainToHostService)
     EXPECT_TRUE(contains(h.err, "reason=totp_required")) << h.err;
 }
 
+// Groups of the module multiplex (spec 13f): the host, a nested group with a relayed MAC, an unknown member.
+TEST_F(Programs, MultiplexGroups)
+{
+    const auto d = [&](std::vector<std::string> args) {
+        args.insert(args.begin(), bin("wolngd"));
+        return run(args);
+    };
+    ASSERT_EQ(d({"config", "set", "general", "listen", "47140"}).exit_code, 0);
+    ASSERT_EQ(d({"config", "set", "host", "mac", "02:00:00:00:00:71"}).exit_code, 0);
+    ASSERT_EQ(d({"config", "set", "relay", "forward", "127.0.0.1:47141"}).exit_code, 0);
+    ASSERT_EQ(d({"config", "set", "multiplex all", "mac", "02:00:00:00:00:70"}).exit_code, 0);
+    ASSERT_EQ(d({"config", "set", "multiplex all", "targets", "host,inner,nothing"}).exit_code, 0);
+    ASSERT_EQ(d({"config", "set", "multiplex inner", "targets", "02:00:00:00:00:79"}).exit_code, 0);
+    ASSERT_EQ(d({"config", "set", "multiplex inner", "mac", "02:00:00:00:00:72"}).exit_code, 0);
+    const auto check = d({"config", "check"});
+    EXPECT_EQ(check.exit_code, 0) << check.out << check.err;
+    // config set checks the value alone; the cycle shows in config check.
+    EXPECT_EQ(d({"config", "set", "multiplex inner", "targets", "all"}).exit_code, 0);
+    EXPECT_EQ(d({"config", "check"}).exit_code, 1);
+    ASSERT_EQ(d({"config", "set", "multiplex inner", "targets", "02:00:00:00:00:79"}).exit_code, 0);
+    const auto scan = d({"target", "scan"});
+    EXPECT_TRUE(contains(scan.out, "multiplex\tok")) << scan.out;
+    EXPECT_TRUE(contains(scan.out, "multiplex:all\tall\t02:00:00:00:00:70\t-")) << scan.out;
+    ASSERT_EQ(d({"key", "generate", "5"}).exit_code, 0);
+    ASSERT_EQ(d({"target", "grant", "all", "5"}).exit_code, 0);
+    ASSERT_EQ(d({"target", "grant", "multiplex:inner", "5"}).exit_code, 0);
+    ASSERT_EQ(d({"target", "grant", "host", "5"}).exit_code, 0);
+    ASSERT_EQ(run({bin("wolng"), "key", "set", "5", key_of("wolngd", "5")}).exit_code, 0);
+
+    set_env("WOLNG_TEST_EXIT_AFTER_MS", "60000");
+    auto service = start({bin("wolngd"), "run", "-log-level", "debug"});
+    unset_env("WOLNG_TEST_EXIT_AFTER_MS");
+    pause(2000);
+    // Both packets in one time step: the second is a replay.
+    const auto now =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
+            .count();
+    if (now % 30000 > 25000) {
+        next_time_step();
+    }
+    const std::vector<std::string> send = {bin("wolng"), "02:00:00:00:00:70", "127.0.0.1:47140",
+                                           "-keyid",     "5",                 "-action",
+                                           "shutdown"};
+    EXPECT_EQ(run(send).exit_code, 0);
+    pause(500);
+    EXPECT_EQ(run(send).exit_code, 0);
+    pause(500);
+    stop_service(47140);
+    const auto r = wait(service);
+    const auto& log = r.err;
+    EXPECT_TRUE(contains(log, "module_loaded name=multiplex")) << log;
+    EXPECT_TRUE(contains(log, "target=multiplex:all keyid=5 action=shutdown name=all members=3")) << log;
+    EXPECT_TRUE(contains(log, "via=multiplex:all mac=02:00:00:00:00:72 target=multiplex:inner")) << log;
+    EXPECT_TRUE(contains(log, "pending_scheduled src=127.0.0.1:")) << log;
+    EXPECT_TRUE(contains(log, "via=multiplex:all mac=02:00:00:00:00:71 target=host")) << log;
+    EXPECT_TRUE(contains(log, "hook=host_shutdown")) << log;
+    EXPECT_TRUE(contains(log, "forwarded")) << log;
+    EXPECT_TRUE(contains(log, "via=multiplex:inner mac=02:00:00:00:00:79")) << log;
+    EXPECT_TRUE(contains(log, "via=multiplex:all target=nothing reason=member_unknown")) << log;
+    EXPECT_TRUE(contains(log, "target=multiplex:all keyid=5 reason=replayed")) << log;
+}
+
 TEST_F(Programs, StartFailures)
 {
     ASSERT_EQ(run({bin("wolngd"), "config", "set", "general", "listen", "47120"}).exit_code, 0);

@@ -52,7 +52,7 @@ bool valid_profile_name(std::string_view name)
     static constexpr std::string_view reserved[] = {
         "host",    "relay",     "hyperv",           "libvirt",        "docker",
         "compose", "portainer", "docker-container", "docker-compose", "docker-portainer",
-        "command"};
+        "multiplex", "command"};
     if (name.empty() || std::any_of(std::begin(reserved), std::end(reserved),
                                     [name](std::string_view r) { return iequals(name, r); })) {
         return false;

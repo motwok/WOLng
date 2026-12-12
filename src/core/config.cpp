@@ -23,6 +23,7 @@
 #include "core/text.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <map>
 #include <set>
 
@@ -122,6 +123,11 @@ std::vector<SectionInfo> build_schema()
                   key("verify_tls", KeyType::boolean), uint_key("timeout", 1, max_delay),
                   uint_key("update_timeout", 1, max_delay)},
                  {"docker-portainer"}});
+    s.push_back({"multiplex",
+                 "Multiplex",
+                 ArgKind::name,
+                 {key("mac", KeyType::mac), key("targets", KeyType::text, true)},
+                 {"multiplex"}});
     return s;
 }
 
@@ -193,7 +199,7 @@ public:
                     continue;
                 }
                 arg = *canon;
-                if (!mac_sections.insert(arg).second) {
+                if (!mac_sections.insert(section.name + " " + arg).second) {
                     error("err_cfg_duplicate_section", section.location, {section.name + " " + arg});
                     continue;
                 }
@@ -442,6 +448,16 @@ private:
                 p.timeout = static_cast<std::uint32_t>(v["timeout"].number);
             }
             c.profiles.push_back(p);
+        } else if (section == "multiplex") {
+            MultiplexGroup g;
+            g.name = arg;
+            if (has("mac") && !v["mac"].macs.empty()) {
+                g.mac = v["mac"].macs.front();
+            }
+            if (has("targets")) {
+                g.targets = v["targets"].texts;
+            }
+            c.multiplex.push_back(g);
         } else {
             MacSettings m;
             m.mac = *parse_mac(arg);
@@ -484,6 +500,7 @@ private:
                 result_.errors.push_back(make_error("err_cfg_profile_incomplete", {p.name}));
             }
         }
+        check_groups();
         const auto& modules = release_modules();
         for (const auto& [name, location] : priority_names_) {
             const bool module = std::find(modules.begin(), modules.end(), name) != modules.end();
@@ -494,6 +511,51 @@ private:
                 c.priority.erase(name);
             } else if (!module && !profile) {
                 error("err_cfg_priority_unknown", location, {name});
+            }
+        }
+    }
+
+    // MUX-2
+    void check_groups()
+    {
+        const auto& groups = result_.config.multiplex;
+        std::set<Mac> macs;
+        for (const auto& g : groups) {
+            if (!g.mac || g.targets.empty()) {
+                result_.errors.push_back(make_error("err_cfg_multiplex_incomplete", {g.name}));
+            } else if (!macs.insert(*g.mac).second) {
+                result_.errors.push_back(make_error("err_cfg_multiplex_mac", {format_mac(*g.mac)}));
+            }
+        }
+        // Depth-first search; a group on the current path that is reached again closes a cycle.
+        std::map<std::string, int> state; // 1: on the path, 2: done
+        std::vector<std::string> path;
+        std::function<bool(const MultiplexGroup&)> visit = [&](const MultiplexGroup& g) {
+            state[g.name] = 1;
+            path.push_back(g.name);
+            for (const auto& t : g.targets) {
+                const auto* sub = find_group(groups, t);
+                if (sub == nullptr || state[sub->name] == 2) {
+                    continue;
+                }
+                if (state[sub->name] == 1) {
+                    path.push_back(sub->name);
+                    return true;
+                }
+                if (visit(*sub)) {
+                    return true;
+                }
+            }
+            path.pop_back();
+            state[g.name] = 2;
+            return false;
+        };
+        for (const auto& g : groups) {
+            if (state[g.name] == 0 && visit(g)) {
+                const auto start = std::find(path.begin(), path.end(), path.back());
+                result_.errors.push_back(
+                    make_error("err_cfg_multiplex_cycle", {join(std::vector<std::string>(start, path.end()), " -> ")}));
+                return;
             }
         }
     }
@@ -537,7 +599,8 @@ std::map<std::string, std::string> sections_of(const std::string& text)
 const std::vector<std::string_view>& release_modules()
 {
     static const std::vector<std::string_view> names = {
-        "host", "command", "relay", "hyperv", "libvirt", "docker-container", "docker-compose", "docker-portainer"};
+        "host",           "command",        "relay",           "hyperv",   "libvirt",
+        "docker-container", "docker-compose", "docker-portainer", "multiplex"};
     return names;
 }
 
@@ -550,7 +613,7 @@ ModuleNames all_modules()
 std::uint32_t default_priority(std::string_view module)
 {
     static constexpr std::pair<std::string_view, std::uint32_t> table[] = {
-        {"host", 100},          {"hyperv", 80},           {"libvirt", 80},
+        {"host", 100},          {"multiplex", 90},        {"hyperv", 80},           {"libvirt", 80},
         {"docker-compose", 60}, {"docker-portainer", 55}, {"docker-container", 50}};
     for (const auto& [name, priority] : table) {
         if (name == module) {
@@ -618,6 +681,7 @@ std::optional<std::string> canonical_arg(ArgKind kind, std::string_view arg)
 bool is_cross_key_rule(std::string_view error_id)
 {
     return error_id == "err_cfg_protect_empty" || error_id == "err_cfg_profile_incomplete" ||
+           error_id == "err_cfg_multiplex_incomplete" ||
            error_id == "err_cfg_priority_unknown";
 }
 
@@ -635,6 +699,17 @@ const MacSettings* ServiceConfig::find_mac(const Mac& mac) const
     for (const auto& m : macs) {
         if (m.mac == mac) {
             return &m;
+        }
+    }
+    return nullptr;
+}
+
+const MultiplexGroup* find_group(const std::vector<MultiplexGroup>& groups, std::string_view target)
+{
+    const auto mac = parse_mac(target);
+    for (const auto& g : groups) {
+        if (iequals(target, g.name) || iequals(target, g.id()) || (mac && g.mac == mac)) {
+            return &g;
         }
     }
     return nullptr;
@@ -793,6 +868,18 @@ std::string format_config(const ServiceConfig& c, const ModuleNames& loaded)
                 lines.push_back("run_as = " + p.run_as);
             }
             append_section(out, "profile " + p.name, lines);
+        }
+    }
+    if (has("multiplex")) {
+        for (const auto& g : c.multiplex) {
+            lines.clear();
+            if (g.mac) {
+                lines.push_back("mac = " + format_mac(*g.mac));
+            }
+            for (const auto& t : g.targets) {
+                lines.push_back("targets = " + t);
+            }
+            append_section(out, "multiplex " + g.name, lines);
         }
     }
 

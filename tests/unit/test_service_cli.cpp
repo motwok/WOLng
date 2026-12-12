@@ -434,4 +434,6 @@ TEST(CliModuleHost, SecretsAndNoPackets)
     EXPECT_FALSE(host->check(Datagram{}, Packet{}, "host", e));
     EXPECT_EQ(host->translator(), nullptr);
     host->changed();
+    host->inject({"a"}, Injection{});
+    host->receive(Datagram{});
 }
