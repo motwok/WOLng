@@ -19,6 +19,9 @@
 
 #include "sdk/module.hpp"
 
+#include "core/text.hpp"
+
+#include <algorithm>
 #include <thread>
 
 namespace wolng {
@@ -48,6 +51,21 @@ Outcome Outcome::canceled()
 }
 
 void Module::handle(const Datagram&, const PacketParse&, Event) {}
+
+bool names_target(const Target& target, std::string_view input)
+{
+    const auto mac = parse_mac(input);
+    const auto colon = input.find(':');
+    const auto own = target.id.find(':');
+    const std::string_view id = target.id;
+    const auto prefix = own == std::string::npos ? std::string_view() : id.substr(0, own);
+    const auto rest = own == std::string::npos ? id : id.substr(own + 1);
+    const bool prefixed = colon != std::string_view::npos && !prefix.empty() && input.substr(0, colon) == prefix;
+    const auto wanted = prefixed ? input.substr(colon + 1) : input;
+    const bool by_mac =
+        !prefixed && mac && std::find(target.macs.begin(), target.macs.end(), *mac) != target.macs.end();
+    return target.name == wanted || iequals(rest, wanted) || iequals(id, wanted) || by_mac;
+}
 
 namespace {
 

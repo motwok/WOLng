@@ -180,6 +180,15 @@ msgstr "This program is started by the service manager; use \"run\" on the conso
 msgid "err_cfg_profile_incomplete"
 msgstr "Profile {1}: the key list is missing."
 
+msgid "err_cfg_multiplex_incomplete"
+msgstr "Group {1}: the keys mac and targets are both required."
+
+msgid "err_cfg_multiplex_mac"
+msgstr "The MAC {1} belongs to more than one group."
+
+msgid "err_cfg_multiplex_cycle"
+msgstr "The groups contain each other: {1}."
+
 msgid "err_cmd_syntax"
 msgstr "Invalid command: {1}"
 

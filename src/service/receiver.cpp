@@ -71,6 +71,8 @@ Receiver::Receiver(ReceiverDeps deps) : deps_(std::move(deps)), failures_(10.0 /
         modules.push_back(make(*this));
     }
     router_ = std::make_unique<ModuleRouter>(*this, std::move(modules), deps_.profiles);
+    router_->set_member_check([this](const Packet& packet, const VerifyResult& origin, const std::string& id,
+                                     Event& event) { return check_member(packet, origin, id, event); });
 }
 
 Receiver::~Receiver()
@@ -409,6 +411,44 @@ void Receiver::handle(const Datagram& d)
     }
     event.add("mac", format_mac(parse.packet->mac));
     router_->handle(d, parse, std::move(event));
+}
+
+void Receiver::receive(const Datagram& d)
+{
+    Event event = packet_event("discarded", d);
+    const auto parse = parse_packet(d.payload);
+    if (!parse.packet) {
+        log_discard(event, parse.reason);
+        return;
+    }
+    event.add("mac", format_mac(parse.packet->mac));
+    router_->receive(d, parse, std::move(event));
+}
+
+std::optional<VerifyResult> Receiver::check_member(const Packet& packet, const VerifyResult& origin,
+                                                   const std::string& target_id, Event& event)
+{
+    event.add("target", target_id);
+    const auto grant = targets_.find(target_id);
+    const bool granted = grant != targets_.end();
+    if (packet.password) {
+        event.add("keyid", std::to_string(packet.password->keyid));
+        if (!granted || !grant->second.allows(packet.password->keyid)) {
+            log_discard(event, "key_not_granted");
+            return std::nullopt;
+        }
+        const auto now = deps_.clock->steady();
+        if (replay_.seen(packet, now)) {
+            log_discard(event, "replayed");
+            return std::nullopt;
+        }
+        replay_.remember(packet, now, config_.totp_window);
+    } else if (!granted || !grant->second.start_without_totp) {
+        log_discard(event, "totp_required");
+        return std::nullopt;
+    }
+    event.add("action", std::string(action_name(origin.action)));
+    return origin;
 }
 
 std::optional<VerifyResult> Receiver::check(const Datagram& d, const Packet& packet, const std::string& target_id,

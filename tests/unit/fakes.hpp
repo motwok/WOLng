@@ -316,6 +316,11 @@ public:
     }
     const std::vector<NetInterface>& interfaces() const override { return nics; }
     void changed() override { ++changes; }
+    void inject(const std::vector<std::string>& targets, const Injection& injection) override
+    {
+        injected.emplace_back(targets, injection);
+    }
+    void receive(const Datagram& d) override { received.push_back(d); }
 
     FakeClock fake_clock;
     FakeLoop event_loop;
@@ -326,6 +331,8 @@ public:
     SecretMap secrets;
     std::vector<NetInterface> nics;
     std::vector<std::string> checked;
+    std::vector<std::pair<std::vector<std::string>, Injection>> injected;
+    std::vector<Datagram> received;
     bool reject = false;
     Action action = Action::start;
     bool with_totp = true;
