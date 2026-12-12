@@ -9,6 +9,7 @@ set(WOLNG_UNIT_TESTS
   unit/test_compose.cpp
   unit/test_docker.cpp
   unit/test_hyperv.cpp
+  unit/test_hyperv_vm.cpp
   unit/test_ini.cpp
   unit/test_keys.cpp
   unit/test_libvirt.cpp
