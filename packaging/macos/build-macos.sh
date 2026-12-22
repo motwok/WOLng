@@ -71,6 +71,8 @@ done
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
   <title>WOLng service</title>
+  <background file="installer-macos-light.png" alignment="bottomleft" scaling="none"/>
+  <background-darkAqua file="installer-macos-dark.png" alignment="bottomleft" scaling="none"/>
   <options customize="allow" require-scripts="false" hostArchitectures="arm64"/>
   <domains enable_localSystem="true"/>
   <script>
@@ -101,4 +103,7 @@ XML
     done
     echo "</installer-gui-script>"
 } >"$work/distribution.xml"
-productbuild --distribution "$work/distribution.xml" --package-path "$work" "$out/wolngd-$version-macos-arm64.pkg"
+mkdir "$work/resources"
+cp "$here"/../../assets/installer-macos-*.png "$work/resources"
+productbuild --distribution "$work/distribution.xml" --package-path "$work" --resources "$work/resources" \
+    "$out/wolngd-$version-macos-arm64.pkg"

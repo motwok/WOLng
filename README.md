@@ -1,4 +1,10 @@
-# WOLng
+<h1>WOLng
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/icon-dark.svg">
+    <img src="assets/icon-light.svg" alt="" height="64" align="right">
+  </picture>
+  <br clear="right">
+</h1>
 
 [![Release](https://img.shields.io/github/v/release/motwok/WOLng)](https://github.com/motwok/WOLng/releases/latest)
 ![Platforms](https://img.shields.io/badge/platforms-windows%20%7C%20linux%20%7C%20macos%20(Apple%20Silicon)-blue)

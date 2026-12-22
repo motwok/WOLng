@@ -25,6 +25,8 @@
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of WOLng is already installed." />
     <MediaTemplate EmbedCab="yes" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/motwok/WOLng" />
+    <Icon Id="wolng.ico" SourceFile="$(Assets)\wolng.ico" />
+    <Property Id="ARPPRODUCTICON" Value="wolng.ico" />
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="WOLng">
         <Component Id="Sender">
