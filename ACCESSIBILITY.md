@@ -15,8 +15,11 @@ in the background. Only the installers on Windows and macOS show windows.
 
 - **One-time passwords:** a code is valid for a short time only. If you type it from an authenticator app,
   that can be too short.
+- **Installer of `wolngd` with a dark contrast theme:** the headings of all pages and the text of the first and last page
+  are white on a white picture and cannot be read. The buttons, lists and other text are readable. Workaround:
+  a light theme, or the installation without dialogs.
 - **Diagrams:** the documentation contains Mermaid diagrams, which screen readers may not read in a useful
-  way. If the text around a diagram does not say the same, please report it.
+  way. The text around each diagram says the same; if something is missing there, please report it.
 - **Language:** the documentation is in English only.
 
 ## Reporting a barrier
@@ -44,6 +47,8 @@ sends to a braille display:
 - Help and an error message of `wolng` in a console window: read out completely.
 - Dialogs of the Windows installer of `wolngd` up to the button "Install" and the cancel dialog: all controls
   are reachable with Tab and announced with name and type.
+- Windows installer of `wolngd` with the contrast theme "High Contrast Black": usable with the limitation named
+  above. With 200 % scaling: all text is complete and readable.
 
 The packages for Linux and macOS were not tested. No other screen reader and no physical braille display has
 been tested, and no conformance with a standard such as WCAG is claimed. Reports about what works and what
