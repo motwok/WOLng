@@ -19,7 +19,7 @@
 -->
 
 <!-- The WOLng service with one feature per module (PKG-1, SVC-1, SVC-2). Built by build-windows.ps1 with -d Program,
-     Service, Title, Description, UpgradeCode, Version, Exe, BinDir and LicenseRtf. -->
+     Service, Title, Description, UpgradeCode, Version, Exe, BinDir, Assets and LicenseRtf. -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util"
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package Name="$(Title)" Manufacturer="Emmo Emminghaus" Version="$(Version)" UpgradeCode="$(UpgradeCode)"
@@ -34,6 +34,8 @@
     </Upgrade>
     <MediaTemplate EmbedCab="yes" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/motwok/WOLng" />
+    <Icon Id="wolng.ico" SourceFile="$(Assets)\wolng.ico" />
+    <Property Id="ARPPRODUCTICON" Value="wolng.ico" />
 
     <!-- Preselection of the modules by the software on this computer (PKG-1). -->
     <Property Id="HYPERVSERVICE">
@@ -121,6 +123,8 @@
 
     <ui:WixUI Id="WixUI_FeatureTree" />
     <WixVariable Id="WixUILicenseRtf" Value="$(LicenseRtf)" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(Assets)\installer-banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(Assets)\installer-dialog.bmp" />
 
     <!-- Modules are loaded at start only (LOAD-4): a changed module component stops the service, a change of the
          features starts it again. -->

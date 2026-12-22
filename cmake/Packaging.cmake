@@ -18,6 +18,14 @@
 # Install components (one per package) and CPack for .deb/.rpm (PKG-2). Windows packages: packaging/windows,
 # macOS packages: packaging/macos (both use the built programs directly or cmake --install per component).
 if(WIN32)
+  # Icon of the programs.
+  set(icon "${PROJECT_SOURCE_DIR}/packaging/windows/wolng.rc")
+  foreach(program IN ITEMS wolng wolngd)
+    target_sources(${program} PRIVATE "${icon}")
+  endforeach()
+  set_source_files_properties("${icon}" TARGET_DIRECTORY wolng PROPERTIES
+                              INCLUDE_DIRECTORIES "${PROJECT_SOURCE_DIR}/assets"
+                              OBJECT_DEPENDS "${PROJECT_SOURCE_DIR}/assets/wolng.ico")
   return()
 endif()
 

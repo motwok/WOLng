@@ -60,9 +60,10 @@ try {
         'Program=wolngd', 'Service=WOLng', 'Title=WOLng service',
         'Description=Starts and stops this host, VMs and containers and forwards WOLng packets.',
         'UpgradeCode=575B77F2-E716-44D7-9454-7EEE4772F11A', "Version=$Version", "Exe=$BinDir\wolngd.exe",
-        "BinDir=$BinDir", "LicenseRtf=$rtf")
+        "BinDir=$BinDir", "Assets=$root\assets", "LicenseRtf=$rtf")
     Remove-Item $rtf
-    Invoke-Wix "$here\wolng.wxs" "$OutDir\wolng-$Version-$Arch.msi" @("Version=$Version", "Exe=$BinDir\wolng.exe")
+    Invoke-Wix "$here\wolng.wxs" "$OutDir\wolng-$Version-$Arch.msi" @(
+        "Version=$Version", "Exe=$BinDir\wolng.exe", "Assets=$root\assets")
 
     $stage = Join-Path ([IO.Path]::GetTempPath()) "wolng-zip-$PID"
     New-Item -ItemType Directory -Force $stage | Out-Null
