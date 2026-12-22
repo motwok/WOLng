@@ -250,7 +250,7 @@ private:
             throw UsageError{};
         }
         const std::string cmd = args_[0];
-        if (cmd == "help" || cmd == "-h") {
+        if (cmd == "help" || cmd == "-h" || cmd == "--help") {
             if (args_.size() != 1) {
                 throw UsageError{};
             }

@@ -63,7 +63,7 @@ private:
             throw UsageError{};
         }
         const auto& cmd = args[0];
-        if (cmd == "help" || cmd == "-h") {
+        if (cmd == "help" || cmd == "-h" || cmd == "--help") {
             expect_count(1);
             *env_.out << render(env_.translator, "help_service", {std::string(daemon_name)}) << '\n';
             return 0;
