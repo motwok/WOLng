@@ -7,8 +7,9 @@ in the background. Only the installers on Windows and macOS show windows.
 
 - **Commands and log:** plain text without color.
 - **Language:** messages in English and German; event names and fields in the log stay English.
-- **Windows installer:** the standard dialogs of Windows Installer. To install without any dialog, use
-  `/qn`, see [docs/Install.md](docs/Install.md).
+- **Windows installer:** `wolngd` shows the standard dialogs of Windows Installer; to install without any
+  dialog, use `/qn`, see [docs/Install.md](docs/Install.md). `wolng` has no dialogs and is installed as soon
+  as you open the package.
 
 ## Known limitations
 
@@ -37,9 +38,16 @@ promised time for a fix.
 
 ## Tested environments
 
-No test with a screen reader, a braille display or keyboard-only use has been done so far, and no
-conformance with a standard such as WCAG is claimed. Reports about what works and what does not are
-welcome.
+Tested on 2026-12-22 with the screen reader NVDA 2026.3.3 on Windows 11, using the text it speaks and
+sends to a braille display:
+
+- Help and an error message of `wolng` in a console window: read out completely.
+- Dialogs of the Windows installer of `wolngd` up to the button "Install" and the cancel dialog: all controls
+  are reachable with Tab and announced with name and type.
+
+The packages for Linux and macOS were not tested. No other screen reader and no physical braille display has
+been tested, and no conformance with a standard such as WCAG is claimed. Reports about what works and what
+does not are welcome.
 
 ## Contributing
 
