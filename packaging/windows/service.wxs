@@ -125,6 +125,17 @@
     <WixVariable Id="WixUILicenseRtf" Value="$(LicenseRtf)" />
     <WixVariable Id="WixUIBannerBmp" Value="$(Assets)\installer-banner.bmp" />
     <WixVariable Id="WixUIDialogBmp" Value="$(Assets)\installer-dialog.bmp" />
+    <!-- The pictures are white: in high contrast the text on them would be invisible. -->
+    <Property Id="HIGHCONTRAST">
+      <RegistrySearch Root="HKCU" Key="Control Panel\Accessibility\HighContrast" Name="Flags" Type="raw" />
+    </Property>
+    <SetProperty Id="BannerBmp" Value="WixUI_Bmp_Banner" After="AppSearch" Sequence="ui"
+                 Condition="NOT (HIGHCONTRAST &gt;&lt; 1)" />
+    <SetProperty Id="DialogBmp" Value="WixUI_Bmp_Dialog" After="SetBannerBmp" Sequence="ui"
+                 Condition="NOT (HIGHCONTRAST &gt;&lt; 1)" />
+    <InstallUISequence>
+      <Show Dialog="override PrepareDlg" After="SetDialogBmp" />
+    </InstallUISequence>
 
     <!-- Modules are loaded at start only (LOAD-4): a changed module component stops the service, a change of the
          features starts it again. -->
