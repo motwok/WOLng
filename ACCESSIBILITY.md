@@ -15,9 +15,9 @@ in the background. Only the installers on Windows and macOS show windows.
 
 - **One-time passwords:** a code is valid for a short time only. If you type it from an authenticator app,
   that can be too short.
-- **Installer of `wolngd` with a dark contrast theme:** the headings of all pages and the text of the first and last page
-  are white on a white picture and cannot be read. The buttons, lists and other text are readable. Workaround:
-  a light theme, or the installation without dialogs.
+- **Installer of `wolngd` with a dark contrast theme:** the headings of all pages and the text of the first
+  and last page are white on a white picture and cannot be read. The buttons, lists and other text are
+  readable. Workaround: a light theme, or the installation without dialogs.
 - **Diagrams:** the documentation contains Mermaid diagrams, which screen readers may not read in a useful
   way. The text around each diagram says the same; if something is missing there, please report it.
 - **Language:** the documentation is in English only.
