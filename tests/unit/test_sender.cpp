@@ -122,6 +122,7 @@ TEST_F(Sender, HelpVersionUsage)
     EXPECT_EQ(run({"help"}), 0);
     EXPECT_NE(out.str().find("wolng target add"), std::string::npos);
     EXPECT_EQ(run({"-h"}), 0);
+    EXPECT_EQ(run({"--help"}), 0);
     EXPECT_EQ(run({"version"}), 0);
     EXPECT_EQ(out.str().rfind("wolng ", 0), 0U);
     EXPECT_EQ(run({}), 2);
