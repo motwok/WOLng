@@ -40,9 +40,9 @@ try {
         }
     }
 
-    function Invoke-Wix([string] $Source, [string] $Msi, [string[]] $Defines) {
+    function Invoke-Wix([string] $Source, [string] $Msi, [string[]] $Defines, [string[]] $Localization) {
         $arguments = @('build', '-ext', 'WixToolset.Util.wixext', '-ext', 'WixToolset.UI.wixext', '-arch', $Arch,
-            '-pdbtype', 'none', '-o', $Msi, $Source)
+            '-pdbtype', 'none', '-o', $Msi, $Source) + $Localization
         foreach ($define in $Defines) { $arguments += @('-d', $define) }
         dotnet tool run wix @arguments
         if ($LASTEXITCODE -ne 0) { throw "wix build failed: $Msi" }
@@ -60,7 +60,7 @@ try {
         'Program=wolngd', 'Service=WOLng', 'Title=WOLng service',
         'Description=Starts and stops this host, VMs and containers and forwards WOLng packets.',
         'UpgradeCode=575B77F2-E716-44D7-9454-7EEE4772F11A', "Version=$Version", "Exe=$BinDir\wolngd.exe",
-        "BinDir=$BinDir", "Assets=$root\assets", "LicenseRtf=$rtf")
+        "BinDir=$BinDir", "Assets=$root\assets", "LicenseRtf=$rtf") @('-culture', 'en-US', '-loc', "$here\bitmaps.wxl")
     Remove-Item $rtf
     Invoke-Wix "$here\wolng.wxs" "$OutDir\wolng-$Version-$Arch.msi" @(
         "Version=$Version", "Exe=$BinDir\wolng.exe", "Assets=$root\assets")

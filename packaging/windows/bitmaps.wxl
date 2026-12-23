@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Copyright (c) Emmo "mo2000" Emminghaus, mo2000 at mo2000 dot de
+
+    This program is free software: you can redistribute it and/or modify
+    it under the terms of the GNU Affero General Public License as published
+    by the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    This program is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU Affero General Public License for more details.
+
+    You should have received a copy of the GNU Affero General Public License
+    along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+    SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+
+<!-- The pictures of the standard dialogs as properties, so that they can be left out in high contrast. -->
+<WixLocalization xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="BrowseDlgBannerBitmap" Value="[BannerBmp]" />
+  <String Id="CustomizeDlgBannerBitmap" Value="[BannerBmp]" />
+  <String Id="DiskCostDlgBannerBitmap" Value="[BannerBmp]" />
+  <String Id="ExitDialogBitmap" Value="[DialogBmp]" />
+  <String Id="FatalErrorBitmap" Value="[DialogBmp]" />
+  <String Id="FilesInUseBannerBitmap" Value="[BannerBmp]" />
+  <String Id="LicenseAgreementDlgBannerBitmap" Value="[BannerBmp]" />
+  <String Id="MaintenanceTypeDlgBannerBitmap" Value="[BannerBmp]" />
+  <String Id="MaintenanceWelcomeDlgBitmap" Value="[DialogBmp]" />
+  <String Id="MsiRMFilesInUseBannerBitmap" Value="[BannerBmp]" />
+  <String Id="OutOfDiskDlgBannerBitmap" Value="[BannerBmp]" />
+  <String Id="OutOfRbDiskDlgBannerBitmap" Value="[BannerBmp]" />
+  <String Id="PrepareDlgBitmap" Value="[DialogBmp]" />
+  <String Id="ProgressDlgBannerBitmap" Value="[BannerBmp]" />
+  <String Id="ResumeDlgBitmap" Value="[DialogBmp]" />
+  <String Id="UserExitBitmap" Value="[DialogBmp]" />
+  <String Id="VerifyReadyDlgBannerBitmap" Value="[BannerBmp]" />
+  <String Id="WelcomeDlgBitmap" Value="[DialogBmp]" />
+</WixLocalization>
