@@ -47,7 +47,13 @@ sends to a braille display:
 - Windows installer of `wolngd` with the contrast theme "High Contrast Black" and with 200 % scaling: all
   text is complete and readable.
 
-The packages for Linux and macOS were not tested. No other screen reader and no physical braille display has
+Tested on 2026-12-23, using the text the screen readers speak:
+
+- Narrator on Windows 11, an error message of `wolng` in Windows Terminal: read out completely.
+- Orca 48.1 on Debian 13, an error message of the installed `wolng` package in MATE Terminal: read out
+  completely.
+
+The packages for macOS were not tested. No other screen reader and no physical braille display has
 been tested, and no conformance with a standard such as WCAG is claimed. Reports about what works and what
 does not are welcome.
 

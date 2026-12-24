@@ -7,9 +7,9 @@
 </h1>
 
 [![Release](https://img.shields.io/github/v/release/motwok/WOLng)](https://github.com/motwok/WOLng/releases/latest)
-![Platforms](https://img.shields.io/badge/platforms-windows%20%7C%20linux%20%7C%20macos%20(Apple%20Silicon)-blue)
+![Platforms: windows, linux, macos (Apple Silicon)](https://img.shields.io/badge/platforms-windows%20%7C%20linux%20%7C%20macos%20(Apple%20Silicon)-blue)
 [![License](https://img.shields.io/github/license/motwok/WOLng)](LICENSE)
-[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20Me-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/motwok)
+[![Support me on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20Me-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/motwok)
 
 Wake-on-LAN for virtual machines and hosts, with more than just "wake": start, shut down, stop, reset,
 restart and update, protected by a time-based one-time password that also covers the action.
